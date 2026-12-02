@@ -15,3 +15,7 @@ runs/*/*.pt
 
 # OS
 .DS_Store
+
+# Runtime lock
+.pipeline.lock
+data/annotations/.pipeline.lock

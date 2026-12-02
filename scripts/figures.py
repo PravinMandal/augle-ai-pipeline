@@ -25,7 +25,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-import torch
 from pycocotools import mask as mask_utils
 
 import sys
@@ -94,10 +93,22 @@ def fig_dataset_stats(train: dict, val: dict, out: Path) -> None:
             per_img[a["image_id"]] = per_img.get(a["image_id"], 0) + 1
             im = next(i for i in coco["images"] if i["id"] == a["image_id"])
             areas.append(a["area"] / (im["width"] * im["height"]))
-        axes[0].hist(list(per_img.values()), bins=range(1, 12), alpha=0.65, label=f"{name} (n={len(coco['images'])})", color=colour)
-        axes[1].hist(np.log10(np.clip(areas, 1e-6, 1)), bins=25, alpha=0.65, label=name, color=colour)
-    axes[0].set_title("Boxes per image"); axes[0].set_xlabel("boxes"); axes[0].legend()
-    axes[1].set_title("Box area fraction (log10)"); axes[1].set_xlabel("log10(area / image area)"); axes[1].legend()
+        axes[0].hist(
+            list(per_img.values()),
+            bins=range(1, 12),
+            alpha=0.65,
+            label=f"{name} (n={len(coco['images'])})",
+            color=colour,
+        )
+        axes[1].hist(
+            np.log10(np.clip(areas, 1e-6, 1)), bins=25, alpha=0.65, label=name, color=colour
+        )
+    axes[0].set_title("Boxes per image")
+    axes[0].set_xlabel("boxes")
+    axes[0].legend()
+    axes[1].set_title("Box area fraction (log10)")
+    axes[1].set_xlabel("log10(area / image area)")
+    axes[1].legend()
     splits = ["train", "val"]
     counts = [len(train["annotations"]), len(val["annotations"])]
     axes[2].bar(splits, counts, color=["#2f6feb", "#e8590c"])
@@ -145,16 +156,26 @@ def fig_training_curves(history_csv: Path, out: Path) -> None:
     header, data = rows[0], rows[1:]
     idx = {name: i for i, name in enumerate(header)}
     ep = [int(r[idx["epoch"]]) for r in data]
-    get = lambda key: [float(r[idx[key]]) for r in data]
+    def series(key: str) -> list[float]:
+        return [float(r[idx[key]]) for r in data]
 
     fig, axes = plt.subplots(1, 3, figsize=(16, 4.2))
-    axes[0].plot(ep, get("train_loss"), label="train", color="#2f6feb")
-    axes[0].plot(ep, get("val_loss"), label="val", color="#e8590c")
-    axes[0].set_title("Loss"); axes[0].set_xlabel("epoch"); axes[0].legend(); axes[0].grid(alpha=0.3)
-    axes[1].plot(ep, get("mAP@0.5"), color="#2b8a3e")
-    axes[1].set_title("Validation mAP@0.5"); axes[1].set_xlabel("epoch"); axes[1].set_ylim(0, 1); axes[1].grid(alpha=0.3)
-    axes[2].plot(ep, get("lr"), color="#7048e8")
-    axes[2].set_title("Learning rate (ReduceLROnPlateau)"); axes[2].set_xlabel("epoch"); axes[2].set_yscale("log"); axes[2].grid(alpha=0.3)
+    axes[0].plot(ep, series("train_loss"), label="train", color="#2f6feb")
+    axes[0].plot(ep, series("val_loss"), label="val", color="#e8590c")
+    axes[0].set_title("Loss")
+    axes[0].set_xlabel("epoch")
+    axes[0].legend()
+    axes[0].grid(alpha=0.3)
+    axes[1].plot(ep, series("mAP@0.5"), color="#2b8a3e")
+    axes[1].set_title("Validation mAP@0.5")
+    axes[1].set_xlabel("epoch")
+    axes[1].set_ylim(0, 1)
+    axes[1].grid(alpha=0.3)
+    axes[2].plot(ep, series("lr"), color="#7048e8")
+    axes[2].set_title("Learning rate (ReduceLROnPlateau)")
+    axes[2].set_xlabel("epoch")
+    axes[2].set_yscale("log")
+    axes[2].grid(alpha=0.3)
     fig.tight_layout()
     fig.savefig(out, dpi=130, bbox_inches="tight")
     plt.close(fig)

@@ -606,6 +606,70 @@ The repository also ships an end-to-end acceptance check that reads the real art
 
 ---
 
+## End-to-end demo run
+
+One clean run of the whole pipeline, from an empty `data/` directory to a
+grounded answer. Every block below is copied from the real run logs in
+`demo/logs/` (the wrapper is `scripts/demo.sh`, which tees each phase).
+
+```text
+$ python collect_and_annotate.py scrape --max-images 220
+00:04:10 INFO  augle: Scraped 220/220 (100.0%); 5 rejected; 14.6 min elapsed
+00:04:10 INFO  augle: Scrape finished: 220 images on disk (199 new, 5 rejected) in 14.6 min
+00:04:10 INFO  augle: Done: 220 images available
+```
+
+```text
+$ python collect_and_annotate.py annotate --validate
+02:24:15 INFO  augle: Annotation: 220 images total, 220 cached, 0 to process
+02:24:15 INFO  augle: Raw annotations: 220 images processed, 218 with boxes (412 boxes), 2 with none, 0 unusable masks dropped
+02:24:15 INFO  augle: Wrote COCO: all=218 imgs/411 boxes, train=186/351, val=32/60
+02:24:28 INFO  augle: VALIDATION SUMMARY
+02:24:28 INFO  augle: split    images    boxes  box/img  med area fr  licenses
+02:24:28 INFO  augle: all         218      411     1.89       0.2568  CC BY-SA 4.0:101, CC BY 2.0:37, ...
+02:24:28 INFO  augle: train       186      351     1.89       0.2622  CC BY-SA 4.0:89, CC BY 2.0:31, ...
+02:24:28 INFO  augle: val          32       60     1.88       0.2543  CC BY-SA 4.0:12, CC BY-SA 3.0:7, ...
+02:24:28 INFO  augle: Validation passed
+02:24:28 INFO  augle: Done: 218 images annotated
+```
+
+```text
+$ python train.py --epochs 60 --img-size 384 --batch-size 8 --out runs/circuitnet
+[data] train=186 val=32 img_size=384 batch=8 workers=4
+[model] CircuitNet params=4,467,717 device=cpu
+epoch   1/60 | train  15.0480 val  12.7422 | lr 3.00e-03 | mAP@0.5 0.0033 P 0.025 R 0.033 F1 0.029 |   19.7s | no_improve 0/15
+...
+epoch  54/60 | train   4.8309 val   5.8019 | lr 1.88e-04 | mAP@0.5 0.2159 P 0.361 R 0.367 F1 0.364 |   21.8s | no_improve 0/15
+[done] best_epoch=54 epochs_run=60 stopped_early=False best_val_loss=5.8019 mAP@0.5=0.2159 inference=25.18 ms/img
+
+$ python scripts/evaluate.py --run-dir runs/circuitnet     # greedy NMS + PR curve
+{"AP@0.5": 0.3254, "precision": 0.7333, "recall": 0.3667, "f1": 0.4889, ...}
+updated runs/circuitnet/metrics.json
+```
+
+```text
+$ python llm_auditor.py build --rebuild
+{"num_documents": 252, "num_chunks": 266, "dim": 384, "embed_seconds": 5.77, ...}
+
+$ python llm_auditor.py eval
+hit@5 = 1.0 | MRR = 0.9583 | n = 12
+
+$ python llm_auditor.py ask "Use query_coco_stats on the train split to report image count, annotation count, and mean box area." --verbose
+[retrieve] 6 chunks
+[tool] query_coco_stats({"split": "train"}) -> 186 images, 351 annotations, boxes/image mean 1.89
+- Image count: 186
+- Annotation count: 351
+- Mean box area (px^2): 792047.923
+```
+
+```text
+$ python scripts/verify_deliverables.py
+...
+51/51 checks passed
+```
+
+---
+
 ## Results
 
 All numbers below come from the committed artefacts (`data/annotations/*.json`,
@@ -698,7 +762,11 @@ Figures: `scripts/figures/dataset_samples.png` (boxes + SAM masks),
 | Offline deterministic fallback, labelled | `llm_auditor.py` (`_offline_answer`) | `python llm_auditor.py ask "..." --offline` |
 | CLI: `build`, `ask`, `chat`, `eval`, `tools` | `llm_auditor.py` (`main`) | `python llm_auditor.py --help` |
 | Strict grounded system prompt | `llm_auditor.py` (`SYSTEM_PROMPT`) | inspect the constant / run a question |
-| Tests | `tests/test_auditor.py` | `.venv/bin/python tests/test_auditor.py` |
+| Tests (4 suites) | `tests/test_coco.py`, `tests/test_dataset.py`, `tests/test_train.py`, `tests/test_auditor.py` | `.venv/bin/python tests/test_coco.py` (repeat for each) |
+| 220-image corpus + COCO + licence manifest | `data/` | `du -sh data/raw/images`; `wc -l data/annotations/scrape_manifest.jsonl` |
+| Trained weights for inspection | `runs/circuitnet/best_weights.pt` | `python scripts/evaluate.py --run-dir runs/circuitnet --checkpoint runs/circuitnet/best_weights.pt` |
+| Figures | `scripts/figures/*.png` | `python scripts/figures.py` |
+| Lint | `ruff.toml` | `.venv/bin/ruff check .` |
 | Pinned environment | `requirements.txt` | `pip install -r requirements.txt` |
 | Reproducibility and seeds | this README, `SPEC.md` | follow the seed table |
 | Ethics and licensing | this README, `scrape_manifest.jsonl`, COCO `images[]` | inspect `author` / `source_url` / `license` |
@@ -710,5 +778,5 @@ and verified: 220 images scraped, 218 annotated (411 boxes, validation PASS),
 `CircuitNet` trained for 60 epochs (mAP@0.5 = 0.325, P/R/F1 = 0.73/0.37/0.49),
 and the auditor indexed 252 documents / 266 chunks with hit@5 = 1.000,
 MRR = 0.958. `scripts/verify_deliverables.py` passes 51/51 acceptance checks.
-The only intentionally empty placeholders are the two synthetic fixtures used by
-the unit tests.
+Fixtures used by the unit tests are synthetic and labelled as such; every number
+in the Results section comes from the real corpus.

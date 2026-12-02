@@ -71,7 +71,6 @@ def ensure_fixture(root: Path = FIXTURE_ROOT) -> Path:
     import numpy as np
 
     width, height = 120, 90
-    widths = {1: 1, 2: 2, 3: 3, 4: 2, 5: 2, 6: 3}
     # A few deliberate quality defects: image 3 has an exact duplicate,
     # image 4 has a tiny box, image 5 has an extreme 20:1 aspect box.
     boxes = {

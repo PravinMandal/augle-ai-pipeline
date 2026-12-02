@@ -78,3 +78,15 @@
 01:01:53 ERROR   augle:   - all: duplicate/overlapping annotation in image 125 (IoU > 0.95)
 01:01:53 ERROR   augle:   - train: duplicate/overlapping annotation in image 71 (IoU > 0.95)
 COCO validation failed
+02:24:15 INFO    augle: Annotation: 220 images total, 220 cached, 0 to process
+02:24:15 INFO    augle: Raw annotations: 220 images processed, 218 with boxes (412 boxes), 2 with none, 0 unusable masks dropped
+02:24:15 INFO    augle: Wrote COCO: all=218 imgs/411 boxes, train=186/351, val=32/60
+02:24:28 INFO    augle: 
+02:24:28 INFO    augle: VALIDATION SUMMARY
+02:24:28 INFO    augle: split    images    boxes  box/img  med area fr  licenses
+02:24:28 INFO    augle: all         218      411     1.89       0.2568  CC BY-SA 4.0:101, CC BY 2.0:37, CC BY-SA 3.0:28, CC BY 4.0:17, CC BY-SA 2.0:11, Public domain:9, CC0:6, CC BY 3.0:5, FAL:2, GFDL 1.2:2
+02:24:28 INFO    augle: train       186      351     1.89       0.2622  CC BY-SA 4.0:89, CC BY 2.0:31, CC BY-SA 3.0:21, CC BY 4.0:17, CC BY-SA 2.0:7, Public domain:7, CC BY 3.0:5, CC0:5, FAL:2, GFDL 1.2:2
+02:24:28 INFO    augle: val          32       60     1.88       0.2543  CC BY-SA 4.0:12, CC BY-SA 3.0:7, CC BY 2.0:6, CC BY-SA 2.0:4, Public domain:2, CC0:1
+02:24:28 INFO    augle: 
+02:24:28 INFO    augle: Validation passed
+02:24:28 INFO    augle: Done: 218 images annotated

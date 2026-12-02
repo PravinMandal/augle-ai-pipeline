@@ -496,7 +496,8 @@ def _build_documents() -> list[dict[str, Any]]:
         f"{name}={vals['images']} images/{vals['annotations']} annotations"
         for name, vals in split_counts.items()
     ) or "unknown"
-    licence_text = ", ".join(f"{name} ({count})" for name, count in sorted(licence_counts.items(), key=lambda kv: -kv[1])) or "unknown"
+    licence_pairs = sorted(licence_counts.items(), key=lambda kv: -kv[1])
+    licence_text = ", ".join(f"{name} ({count})" for name, count in licence_pairs) or "unknown"
     mp = (statistics.fmean(widths) * statistics.fmean(heights) / 1e6) if widths and heights else 0.0
 
     add(
@@ -1353,7 +1354,8 @@ def plot_training_curve(metric: str = "val_loss", smooth: int = 1) -> dict[str, 
         plotted = list(values)
 
     lower_is_better = "loss" in metric.lower()
-    best_index = min(range(len(plotted)), key=lambda i: plotted[i]) if lower_is_better else max(range(len(plotted)), key=lambda i: plotted[i])
+    pick = min if lower_is_better else max
+    best_index = pick(range(len(plotted)), key=lambda i: plotted[i])
 
     gap = None
     try:
@@ -1379,7 +1381,13 @@ def plot_training_curve(metric: str = "val_loss", smooth: int = 1) -> dict[str, 
         ax.plot(epochs, plotted, color="#2563eb", linewidth=2.0, label=f"{metric} (smoothed w={window})")
     else:
         ax.plot(epochs, plotted, color="#2563eb", linewidth=2.0, label=metric)
-    ax.scatter([epochs[best_index]], [plotted[best_index]], color="#dc2626", zorder=5, label=f"best epoch {epochs[best_index]}")
+    ax.scatter(
+        [epochs[best_index]],
+        [plotted[best_index]],
+        color="#dc2626",
+        zorder=5,
+        label=f"best epoch {epochs[best_index]}",
+    )
     ax.set_xlabel("epoch")
     ax.set_ylabel(metric)
     ax.set_title(f"CircuitNet training: {metric}")
@@ -1438,7 +1446,7 @@ def render_annotations(image_id: int = 1, split: str = "train") -> dict[str, Any
     if image_path is None:
         return {"error": f"image file not found for image_id {image_id}; looked in {[str(p) for p in candidates]}"}
 
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw
     import numpy as np
     from pycocotools import mask as mask_utils
 
@@ -1509,18 +1517,54 @@ def render_annotations(image_id: int = 1, split: str = "train") -> dict[str, Any
 
 
 EVAL_QUESTIONS: list[dict[str, Any]] = [
-    {"question": "How many images and annotations are in the dataset?", "expect": ["dataset_summary"]},
-    {"question": "How many images are in the training split and the validation split?", "expect": ["split_stats", "dataset_summary"]},
-    {"question": "What is the class distribution and box area for circuit_board?", "expect": ["per_class_stats"]},
-    {"question": "What licence are the Wikimedia images under and where is attribution recorded?", "expect": ["licence", "licenses", "scrape_manifest"]},
-    {"question": "What annotator, prompt and score threshold produced the COCO labels?", "expect": ["dataset_summary"]},
-    {"question": "What batch size, learning rate and weight decay were used for training?", "expect": ["training_config"]},
-    {"question": "How did training and validation loss change across epochs?", "expect": ["training_history"]},
-    {"question": "Which epoch was the best and what was the best validation loss?", "expect": ["best_epoch", "final_metrics"]},
-    {"question": "Is the model overfitting? What is the train-validation gap?", "expect": ["best_epoch", "overfitting"]},
-    {"question": "What are the final mAP@0.5, precision, recall and F1 scores?", "expect": ["final_metrics"]},
-    {"question": "Are there duplicate or overlapping boxes, tiny boxes or extreme aspect ratios?", "expect": ["annotation_quality"]},
-    {"question": "What is the resolution and box count of image 1?", "expect": ["image_1", "image"]},
+    {
+        "question": "How many images and annotations are in the dataset?",
+        "expect": ["dataset_summary"],
+    },
+    {
+        "question": "How many images are in the training split and the validation split?",
+        "expect": ["split_stats", "dataset_summary"],
+    },
+    {
+        "question": "What is the class distribution and box area for circuit_board?",
+        "expect": ["per_class_stats"],
+    },
+    {
+        "question": "What licence are the Wikimedia images under and where is attribution recorded?",
+        "expect": ["licence", "licenses", "scrape_manifest"],
+    },
+    {
+        "question": "What annotator, prompt and score threshold produced the COCO labels?",
+        "expect": ["dataset_summary"],
+    },
+    {
+        "question": "What batch size, learning rate and weight decay were used for training?",
+        "expect": ["training_config"],
+    },
+    {
+        "question": "How did training and validation loss change across epochs?",
+        "expect": ["training_history"],
+    },
+    {
+        "question": "Which epoch was the best and what was the best validation loss?",
+        "expect": ["best_epoch", "final_metrics"],
+    },
+    {
+        "question": "Is the model overfitting? What is the train-validation gap?",
+        "expect": ["best_epoch", "overfitting"],
+    },
+    {
+        "question": "What are the final mAP@0.5, precision, recall and F1 scores?",
+        "expect": ["final_metrics"],
+    },
+    {
+        "question": "Are there duplicate or overlapping boxes, tiny boxes or extreme aspect ratios?",
+        "expect": ["annotation_quality"],
+    },
+    {
+        "question": "What is the resolution and box count of image 1?",
+        "expect": ["image_1", "image"],
+    },
 ]
 
 
@@ -1578,7 +1622,11 @@ TOOLS: list[dict[str, Any]] = [
                 "type": "object",
                 "properties": {
                     "split": {"type": "string", "enum": ["train", "val", "all"], "description": "COCO split."},
-                    "group_by": {"type": "string", "enum": ["class", "split", "image"], "description": "Grouping for the result."},
+                    "group_by": {
+                        "type": "string",
+                        "enum": ["class", "split", "image"],
+                        "description": "Grouping for the result.",
+                    },
                     "top_k": {"type": "integer", "description": "Rows for group_by=image (default 10)."},
                 },
                 "required": [],
@@ -1606,11 +1654,17 @@ TOOLS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "plot_training_curve",
-            "description": "Plot one history.csv metric with matplotlib and return best epoch, min/max and overfit gap.",
+            "description": (
+                "Plot one history.csv metric with matplotlib and return best epoch, "
+                "min/max and overfit gap."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "metric": {"type": "string", "description": "val_loss, train_loss, mAP@0.5, precision, recall, f1 or lr."},
+                    "metric": {
+                        "type": "string",
+                        "description": "val_loss, train_loss, mAP@0.5, precision, recall, f1 or lr.",
+                    },
                     "smooth": {"type": "integer", "description": "Moving-average window (default 1)."},
                 },
                 "required": [],
@@ -1728,7 +1782,8 @@ def _format_context(retrieved: Sequence[dict[str, Any]], limit: int = 1400) -> s
         if len(text) > limit:
             text = text[:limit].rstrip() + " ..."
         lines.append(
-            f"[{result['source']}#{result['doc_id']}] (section={result['section']}, score={result['score']:.4f})\n{text}"
+            f"[{result['source']}#{result['doc_id']}] "
+            f"(section={result['section']}, score={result['score']:.4f})\n{text}"
         )
     return "\n\n".join(lines) if lines else "(no retrieved context)"
 
@@ -1853,7 +1908,8 @@ def _synthesise(
     if tool_log:
         parts.append("Tool results:")
         for entry in tool_log:
-            parts.append(f"- {entry['name']}({json.dumps(entry.get('arguments', {}))}) -> {_tool_summary(entry['name'], entry['result'])}")
+            args_json = json.dumps(entry.get("arguments", {}))
+            parts.append(f"- {entry['name']}({args_json}) -> {_tool_summary(entry['name'], entry['result'])}")
     if retrieved:
         parts.append("Retrieved evidence:")
         for result in list(retrieved)[:3]:
@@ -1925,7 +1981,11 @@ def _ask_llm(
                 assistant_calls = []
                 for call_index, (name, arguments) in enumerate(text_calls):
                     call_id = f"textcall_{round_index}_{call_index}"
-                    raw_arguments = arguments if isinstance(arguments, str) else json.dumps(arguments, ensure_ascii=False)
+                    raw_arguments = (
+                        arguments
+                        if isinstance(arguments, str)
+                        else json.dumps(arguments, ensure_ascii=False)
+                    )
                     assistant_calls.append(
                         {
                             "id": call_id,
@@ -1943,7 +2003,10 @@ def _ask_llm(
                     messages.append(
                         {
                             "role": "user",
-                            "content": "Please give the final answer now using only the retrieved context and tool results.",
+                            "content": (
+                                "Please give the final answer now using only the retrieved "
+                                "context and tool results."
+                            ),
                         }
                     )
                     continue
@@ -2278,7 +2341,10 @@ def ask(
         result = _offline_answer(question, retrieved)
         if verbose:
             for entry in result["tool_calls"]:
-                print(f"[tool] {entry['name']}({json.dumps(entry['arguments'])}) -> {_tool_summary(entry['name'], entry['result'])}")
+                print(
+                    f"[tool] {entry['name']}({json.dumps(entry['arguments'])}) "
+                    f"-> {_tool_summary(entry['name'], entry['result'])}"
+                )
         return result
 
     llm_result = _ask_llm(question, retrieved, max_tool_rounds, verbose, history)
@@ -2286,7 +2352,10 @@ def ask(
         result = _offline_answer(question, retrieved)
         if verbose:
             for entry in result["tool_calls"]:
-                print(f"[tool] {entry['name']}({json.dumps(entry['arguments'])}) -> {_tool_summary(entry['name'], entry['result'])}")
+                print(
+                    f"[tool] {entry['name']}({json.dumps(entry['arguments'])}) "
+                    f"-> {_tool_summary(entry['name'], entry['result'])}"
+                )
         return result
 
     answer, tool_log = llm_result
@@ -2309,7 +2378,10 @@ def _print_result(result: dict[str, Any], verbose: bool = False) -> None:
     if verbose and result.get("tool_calls"):
         print("\nTool calls:")
         for entry in result["tool_calls"]:
-            print(f"  - {entry['name']}({json.dumps(entry.get('arguments', {}))}) -> {_tool_summary(entry['name'], entry['result'])}")
+            print(
+                f"  - {entry['name']}({json.dumps(entry.get('arguments', {}))}) "
+                f"-> {_tool_summary(entry['name'], entry['result'])}"
+            )
     print("\nRetrieved sources:")
     for item in result.get("retrieved", []):
         print(
@@ -2428,7 +2500,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     ask_parser.add_argument("--k", type=int, default=6, help="Retrieved chunks (default: 6).")
     ask_parser.add_argument("--json", action="store_true", help="Print the full JSON result.")
     ask_parser.add_argument("--verbose", action="store_true", help="Show retrieval and tool calls.")
-    ask_parser.add_argument("--max-tool-rounds", type=int, default=MAX_TOOL_ROUNDS, help="LLM tool rounds (default: 6).")
+    ask_parser.add_argument(
+        "--max-tool-rounds", type=int, default=MAX_TOOL_ROUNDS, help="LLM tool rounds (default: 6)."
+    )
     ask_parser.add_argument("--offline", action="store_true", help="Force the deterministic offline router.")
     ask_parser.set_defaults(func=_cmd_ask)
 

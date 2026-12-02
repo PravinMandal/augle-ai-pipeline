@@ -1,0 +1,6 @@
+# Lint standard used for this repository: `ruff check .` must pass.
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "W"]

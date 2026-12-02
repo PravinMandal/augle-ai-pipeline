@@ -1,7 +1,7 @@
 {
   "info": {
     "description": "Single-class circuit_board detection dataset scraped from Wikimedia Commons; boxes from Grounding DINO, masks from SAM.",
-    "date_created": "2026-12-02T19:38:22+00:00",
+    "date_created": "2026-12-02T20:54:15+00:00",
     "year": 2026,
     "annotator": "IDEA-Research/grounding-dino-tiny + facebook/sam-vit-base",
     "prompt": "circuit board. motherboard. printed circuit board.",
