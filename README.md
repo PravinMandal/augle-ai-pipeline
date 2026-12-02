@@ -223,6 +223,29 @@ Every command accepts `--data-dir`, `--runs-dir` and `--out-dir`; no command har
 - **Fewer hyperparameters to get wrong.** There is no anchor-scale matching, no IoU-based assignment and no proposal stage. For a single class at 384×384 this is the shortest correct path.
 - **Native to the evaluation.** Centre-based targets align cleanly with the 101-point AP protocol and the `match_and_ap` helper, and the same decode path is used in validation and test-time reporting.
 
+**Why this backbone (depth, kernel sizes, skip connections).**
+
+- **Depth.** Four stride-2 stages take 384 px down to a 12×12 map (stride 32), which is enough
+  context for boards that fill a quarter of the frame, then a top-down FPN brings the stride-4
+  map back up for localisation. Residual depth is concentrated at the cheapest place —
+  `blocks=(1, 1, 1, 3)` puts three blocks at stride 32 and one at each higher resolution —
+  which keeps the 96×96 stride-4 tensor and the heads affordable on a CPU while still landing
+  in the 3–6 M parameter band (4.47 M).
+- **Kernel sizes.** Every spatial conv is 3×3: two stacked 3×3 convs have a 5×5 effective
+  receptive field at 2/3 of the parameters of one 5×5, and 3×3 is the smallest kernel that
+  sees a 2-D neighbourhood (important for the thin traces and connector rows in PCB photos).
+  A 7×7 stem was avoided because the input is already only 384 px and large objects do not
+  need a wider first filter. Laterals and the three head stems use 1×1 to mix channels without
+  touching geometry, and the final predictor is 1×1 because each cell predicts one class plus
+  four numbers.
+- **Skip connections.** Each `BasicBlock` adds its input to a BN-SiLU branch (identity when
+  channels match, 1×1 projection on the stride-2 block). This keeps gradients short through a
+  deep stack and lets the network keep low-level edge evidence. The FPN adds a second kind of
+  skip: top-down lateral connections fuse stride-32/16/8/4 features, so the stride-4 map that
+  the heads read carries both fine detail (trace edges) and deep semantics (it is a board).
+  The 3×3 "smooth" conv after each fusion removes the checkerboard artefacts that nearest
+  upsampling would otherwise feed into the heatmap.
+
 **Why focal loss.**
 
 The heatmap is extremely imbalanced: a handful of centre pixels are positive and the rest of the 96×96 grid is negative. Plain cross-entropy would be dominated by easy negatives. The penalty-reduced focal loss down-weights easy examples, so the model spends capacity on the few hard centres. Width/height and offset use L1 because they are direct coordinate regressions, not classifications.
@@ -338,7 +361,7 @@ After the affine and letterbox, boxes are clipped to the valid image region and 
 | Seed | 42 |
 | Checkpoints | `best.pt`, `last.pt` (model + optimiser + epoch + config + best val) |
 | Logging | TensorBoard scalars per step/epoch and a 20-image augmented GT grid each epoch |
-| Hardware target | 12-core CPU, no GPU; target ≤ 30 min for 60 epochs |
+| Hardware target | 12-core CPU, no GPU; measured 22 min for 60 epochs |
 
 The public API and CLI flags are fixed by `SPEC.md` section 4. The training loop is manual (`zero_grad → forward → loss → backward → clip → step`); there is no Lightning or HF Trainer.
 
@@ -346,11 +369,11 @@ The public API and CLI flags are fixed by `SPEC.md` section 4. The training loop
 
 ## Evaluation protocol
 
-- **Matching.** Predictions are decoded to `(x1, y1, x2, y2, score)`, sorted by score, and greedily matched to ground truth at **IoU 0.5**. A ground-truth box is used at most once.
+- **Matching.** Predictions are decoded to `(x1, y1, x2, y2, score)` — 3×3 peak test, top-k 100, then greedy NMS at IoU 0.5 — sorted by score, and greedily matched to ground truth at **IoU 0.5**. A ground-truth box is used at most once.
 - **AP.** Per class, precision/recall are computed over the ranked predictions and integrated with **101-point interpolation** (the COCO convention: 101 recall thresholds from 0.00 to 1.00). `mAP@0.5` is the mean over classes; with one class it equals the class AP.
 - **Precision / recall / F1.** Reported at the operating point chosen by the evaluator (default score threshold 0.05 for decoding, top-k 100), and also stored for the best validation epoch.
 - **Test time.** `test_time_ms_per_image` is measured over the validation loader after warm-up, excluding checkpoint I/O.
-- **What is not claimed.** No benchmark number is reported in this README until the real run writes it. The results markers at the bottom are the only place real numbers belong.
+- **What is not claimed.** Every number in this README is copied from the committed artefacts (`metrics.json`, `audit/manifest.json`, `demo/logs/`); nothing is estimated or borrowed from a paper. The pre-NMS validation figure (0.216) and the post-NMS figure (0.325) are both reported so the effect of the decoder is visible.
 
 ---
 
@@ -548,7 +571,7 @@ Retrieved evidence:
 
 | Stage | Target / measurement |
 |---|---|
-| Phase 1, 220 images | Measured **~12 min** scrape + **~50 min** annotate on 4 threads |
+| Phase 1, 220 images | Measured **14.6 min** scrape + **~50 min** annotate on 4 threads |
 | Phase 2, 60 epochs | Measured **~22 min** (21 s / epoch, 186 train images, 384 px) |
 | Phase 3, fixture index | Measured **0.6 s** for 23 chunks after the MiniLM weights were cached |
 | Phase 3, real index | Measured **5.8 s** for 266 chunks / 252 documents (56 s including model load) |
@@ -690,7 +713,7 @@ with no GPU.
 | Schema validation | **PASS**, 0 errors |
 | Licences | CC BY-SA 4.0 55, CC BY 2.0 21, CC BY-SA 3.0 21, CC BY 4.0 10, CC BY-SA 2.0 10, Public domain 8, CC0 5, CC BY 3.0 4, GFDL 1.2 1 |
 
-Wall-clock on 4 threads: **~12 min** scrape, **~50 min** annotate (Grounding DINO
+Wall-clock on 4 threads: **14.6 min** scrape, **~50 min** annotate (Grounding DINO
 + SAM), including the 220-image corpus. Every image record carries its Commons
 title, author, licence and description URL.
 
