@@ -614,6 +614,10 @@ The repository also ships an end-to-end acceptance check that reads the real art
 
 - One class only. The evaluator and the detector are built for `circuit_board`, not component-level detection (resistors, ICs, connectors).
 - Automatic labels inherit Grounding DINO/SAM errors: missed small boards, merged neighbouring boxes and occasional false positives. The quality report quantifies some of this but does not fix it.
+- **Boxes are loose, not missed.** Mean best IoU on the validation set is 0.475 and the median
+  predicted/GT size ratio is 1.14, so AP collapses from 0.78 at IoU 0.1 to 0.07 at IoU 0.75.
+  The heatmap finds the boards; the width/height regression is what needs work (IoU-aware or
+  log-space regression instead of plain L1 on cells).
 - The auditor's LLM is a 3B model. It is good at routing and short grounded answers, but it can be verbose, occasionally emits a tool call as text, and should not be trusted for arithmetic it was not given.
 - Retrieval is exact flat inner product. That is ideal for this corpus but would need an approximate index and a reranker at millions of chunks.
 - The offline router is keyword-based. It covers the documented intents and stays grounded, but it is not a general question answerer.
