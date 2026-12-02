@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Augle AI Intern Assignment — Submission</title>
+<style>
+  @page { size: A4; margin: 15mm 14mm 16mm 14mm; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; color: #14181f; font: 9.6pt/1.45 "DejaVu Sans", "Liberation Sans", Arial, sans-serif; }
+  h1 { font-size: 21pt; margin: 0 0 2mm; letter-spacing: -0.4px; }
+  h2 { font-size: 12.2pt; margin: 6.5mm 0 2mm; padding-bottom: 1.2mm; border-bottom: 1.2px solid #1f6feb; }
+  h3 { font-size: 10pt; margin: 3.5mm 0 1.2mm; }
+  p { margin: 0 0 2mm; }
+  ul { margin: 0 0 2mm; padding-left: 4.6mm; }
+  li { margin-bottom: 0.7mm; }
+  code { font-family: "DejaVu Sans Mono", monospace; font-size: 8.3pt; background: #eef2f7; padding: 0.4mm 1.1mm; border-radius: 2px; }
+  a { color: #1f6feb; text-decoration: none; }
+  .cover { border-left: 4px solid #1f6feb; padding-left: 5mm; margin-bottom: 6mm; }
+  .kicker { text-transform: uppercase; letter-spacing: 1.6px; font-size: 7.8pt; color: #5b6675; font-weight: 700; }
+  .sub { color: #4a5464; font-size: 10.6pt; margin-top: 1mm; }
+  .meta { margin-top: 3mm; font-size: 8.8pt; color: #4a5464; }
+  .meta b { color: #14181f; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; margin: 3mm 0 1mm; }
+  .stat { border: 1px solid #d7dee8; border-radius: 3px; padding: 2.6mm 3mm; }
+  .stat .v { font-size: 15pt; font-weight: 700; color: #1f6feb; line-height: 1.1; }
+  .stat .l { font-size: 7.6pt; color: #5b6675; margin-top: 0.8mm; }
+  table { width: 100%; border-collapse: collapse; margin: 2mm 0 3mm; font-size: 8.6pt; }
+  th { text-align: left; background: #f1f5fa; border-bottom: 1.2px solid #c9d3e0; padding: 1.5mm 2mm; font-size: 8pt; text-transform: uppercase; letter-spacing: 0.4px; color: #45505f; }
+  td { border-bottom: 0.6px solid #e2e8f0; padding: 1.4mm 2mm; vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  figure { margin: 2mm 0 3mm; page-break-inside: avoid; }
+  figure img { width: 100%; border: 1px solid #dde4ec; border-radius: 3px; }
+  figcaption { font-size: 7.8pt; color: #5b6675; margin-top: 1mm; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+  pre { background: #0f1720; color: #d7e3f1; padding: 2.4mm 3mm; border-radius: 3px; font: 7.5pt/1.4 "DejaVu Sans Mono", monospace; white-space: pre-wrap; margin: 1.5mm 0 3mm; }
+  pre .c { color: #7ea6d8; }
+  .note { background: #f6f9fd; border-left: 3px solid #1f6feb; padding: 2.2mm 3mm; font-size: 8.6pt; margin: 2mm 0 3mm; }
+  .pb { page-break-before: always; }
+  .foot { margin-top: 5mm; padding-top: 2mm; border-top: 0.8px solid #d7dee8; font-size: 7.6pt; color: #6b7684; }
+  .pill { display: inline-block; background: #e8f0fd; color: #1a5bbf; border-radius: 9px; padding: 0.5mm 2mm; font-size: 7.6pt; margin: 0 1mm 1mm 0; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div class="kicker">AI Intern Assignment · AI / ML Engineering Track</div>
+  <h1>Automated Curation, Vision Training<br>&amp; LLM Data Auditing</h1>
+  <div class="sub">A complete, reproducible pipeline: scrape → auto-annotate → train from scratch → audit with a tool-calling RAG agent.</div>
+  <div class="meta">
+    <b>Pravin Mandal</b> · <a href="https://github.com/PravinMandal/augle-ai-pipeline">github.com/PravinMandal/augle-ai-pipeline</a> (private)
+    · Submitted 3 Dec 2026
+  </div>
+</div>
+
+<div class="grid3">
+  <div class="stat"><div class="v">220</div><div class="l">high-resolution images scraped with Playwright (2048–3840 px)</div></div>
+  <div class="stat"><div class="v">411</div><div class="l">boxes + SAM masks, COCO-validated (218 images, 1.89/img)</div></div>
+  <div class="stat"><div class="v">4.47 M</div><div class="l">from-scratch CircuitNet parameters, 22 min CPU training</div></div>
+  <div class="stat"><div class="v">0.325</div><div class="l">validation mAP@0.5 (P 0.73 / R 0.37 / F1 0.49)</div></div>
+  <div class="stat"><div class="v">1.000</div><div class="l">RAG retrieval hit@5, MRR 0.958 over 12 questions</div></div>
+  <div class="stat"><div class="v">51/51</div><div class="l">automated acceptance checks, 4 test suites, ruff clean</div></div>
+</div>
+
+<div class="note">
+  <b>Repository access.</b> The code, the full 220-image corpus, COCO files, trained weights and every run log are in the private repository above.
+  Access can be granted to any GitHub username or to the address above (<code>placements@lineupx.com</code>) on request.
+  Everything needed to evaluate the work is also reproduced in this document; no number is estimated.
+</div>
+
+<h2>What was built</h2>
+<table>
+  <tr><th style="width:22%">Phase</th><th style="width:30%">Deliverable</th><th>Result</th></tr>
+  <tr><td><b>1 — Curation</b></td><td><code>collect_and_annotate.py</code></td>
+      <td>Playwright drives headless Chromium over Wikimedia Commons categories and search; Grounding DINO (<i>circuit board / motherboard / printed circuit board</i>) proposes boxes, SAM ViT-B turns each into a pixel mask; NMS + IoU dedupe; strict COCO writer and validator. 220 images, 411 annotations, licences and authors recorded per image.</td></tr>
+  <tr><td><b>2 — Detection</b></td><td><code>dataset.py</code>, <code>train.py</code></td>
+      <td>OpenCV letterbox + affine + random-resized-crop pipeline with one shared transform for image, masks and boxes; custom residual CNN with FPN and CenterNet heads; focal + L1 loss; manual loop, ReduceLROnPlateau, early stopping, TensorBoard with a 20-image augmented grid every epoch.</td></tr>
+  <tr><td><b>3 — Auditor</b></td><td><code>llm_auditor.py</code></td>
+      <td>COCO + training metrics ingested and chunked into 266 FAISS vectors; natural-language questions answered with citations; five live Python tools (area statistics, quality recomputation, curve plotting, mask rendering, retrieval eval) called by a local <code>qwen2.5:3b</code> model, with a deterministic offline fallback.</td></tr>
+</table>
+
+<h2>Phase 1 — collection and zero-shot annotation</h2>
+<p>
+  The scraper is resumable and polite: a descriptive User-Agent, 1.1–1.9 s between downloads, exponential back-off on 429/5xx, and thumbnail URLs rewritten to <code>Special:FilePath</code> after Wikimedia's CDN rate-limited the direct host.
+  Every file is EXIF-transposed and re-encoded so the stored pixels equal the recorded <code>width</code>/<code>height</code>.
+  Each image record carries <code>source_url</code>, <code>author</code>, <code>license</code> and <code>commons_title</code>.
+</p>
+<ul>
+  <li><b>220</b> images on disk, 5 rejected for size/aspect, median long side 2048 px (many 3840 px).</li>
+  <li><b>218</b> images received ≥ 1 box; Grounding DINO scores ≥ 0.30, own NMS at IoU 0.6, ≤ 12 boxes per image.</li>
+  <li><b>411</b> annotations after a final IoU &gt; 0.9 dedupe in the writer — the validator had flagged the one duplicate, and the dedupe removes it deterministically on every rebuild.</li>
+  <li>Split 85/15 by image, stratified by box count, seed 42: <b>186 / 32</b> images (351 / 60 boxes).</li>
+  <li>Schema check verifies ids, bbox bounds, area consistency, RLE shape against the image and duplicate boxes — <b>0 errors</b>.</li>
+</ul>
+
+<figure>
+  <img src="assets/dataset_samples.jpg" alt="Validation images with ground-truth boxes and SAM masks">
+  <figcaption>Validation images with the auto-generated boxes and SAM mask overlays that form the COCO ground truth.</figcaption>
+</figure>
+
+<h2>Phase 2 — a detector trained from scratch</h2>
+<p>
+  <b>Architecture.</b> A custom residual backbone (no torchvision or pretrained weights anywhere): a stride-2 3×3 stem, four stride-2 stages at 32/64/128/192/256 channels with blocks <code>(1,1,1,3)</code>, then a top-down FPN (1×1 laterals, nearest upsampling, 3×3 smoothing) that fuses strides 32/16/8/4 into a 48-channel stride-4 map. Three heads predict a 1-class heatmap, width/height and centre offset at H/4 × W/4.
+</p>
+<p>
+  <b>Why.</b> Depth is concentrated at the cheapest resolution (three blocks at stride 32) so the 96×96 map and heads stay affordable on CPU while semantics are deep enough for a board that fills a quarter of the frame. 3×3 is the smallest kernel with a 2-D neighbourhood — important for thin traces — and two stacked 3×3 convs give a 5×5 receptive field at two-thirds the parameters; 1×1 is used only for channel mixing. Residual skips keep gradients short through the stack, and the FPN's top-down skips give the stride-4 map both trace-level detail and deep semantics. Kernel sizes, depth and skips are therefore a deliberate CPU/accuracy trade-off, not a default.
+</p>
+<p>
+  <b>Loss and loop.</b> Penalty-reduced focal loss (own implementation, α=2, β=4, normalised by positives) + L1 width/height (0.1) + L1 offset (1.0). Manual <code>zero_grad → forward → loss → backward → clip(5.0) → step</code> with AdamW; <code>ReduceLROnPlateau</code> on validation loss, early stopping with patience 15, best-weight restore. Heatmap-head output weights are initialised at σ=0.001 with bias −2.19 so step 0 starts at p≈0.10 instead of saturating.
+</p>
+<p>
+  <b>Augmentation contract.</b> hflip → one affine matrix (rotate ±10°, scale 0.85–1.15, shear ±5°, translate ±5%) → random resized crop (area 0.55–1.0, aspect 0.75–1.33) → colour jitter → blur/noise → letterbox. The <i>same</i> matrix crops and warps image, masks and boxes; boxes are re-squared from their four corners and clipped. Seeds are <code>(seed, epoch, index)</code>, so every epoch sees new augmentations while a run stays reproducible.
+</p>
+
+<figure>
+  <img src="assets/augmentations.jpg" alt="Eight augmented views with boxes and masks">
+  <figcaption>Eight augmented views of training samples: masks and boxes follow the identical affine and crop (this is the unit-tested invariant).</figcaption>
+</figure>
+
+<div class="two">
+  <figure>
+    <img src="assets/training_curves.jpg" alt="Training curves">
+    <figcaption>Loss, validation mAP@0.5 and the ReduceLROnPlateau steps (60 epochs, 21 s/epoch).</figcaption>
+  </figure>
+  <figure>
+    <img src="assets/val_pr_curve.jpg" alt="Precision-recall curve">
+    <figcaption>Validation PR at IoU 0.5 after greedy box NMS (AP 0.325; 0.216 before NMS).</figcaption>
+  </figure>
+</div>
+
+<h2>Phase 3 — the audit agent</h2>
+<p>
+  <b>Ingestion.</b> COCO splits, <code>metrics.json</code>, <code>history.csv</code>, the training config and the scrape manifest become 252 documents: a corpus summary, per-split and per-class statistics, one document per image (size, box count, area statistics, licence), live annotation-quality findings, the training config, epoch groups and the final metrics. A recursive splitter cuts them into 266 chunks (800 chars, 120 overlap) with source metadata.
+</p>
+<p>
+  <b>Retrieval.</b> <code>all-MiniLM-L6-v2</code> embeddings, L2-normalised, FAISS <code>IndexFlatIP</code>; top-k with a small deterministic metadata boost so "image 37" reaches <code>image_37</code> and split questions reach <code>split_stats_*</code>.
+</p>
+<p>
+  <b>Tools.</b> The LLM is handed five real Python functions. It must call a tool when the question needs live numbers, a plot or a rendered image; every result is returned to the model before it answers, and unknown/malformed calls are guarded.
+</p>
+
+<pre><span class="c">$ python llm_auditor.py ask "Check the training split for duplicate, tiny and extreme-aspect boxes and list the annotation ids." --verbose</span>
+[retrieve] 6 chunks
+[tool] check_annotation_quality({"iou_threshold": 0.7, "max_aspect": 6, "min_area": 64, "split": "train"})
+       -&gt; 0 overlapping pairs, 0 tiny boxes, 18 extreme-aspect boxes
+The training split contains the following duplicate, tiny and extreme aspect ratio boxes:
+- Duplicate Boxes: None   - Tiny Boxes: None   - Extreme Aspect Ratio Boxes: 18
+<span class="c">(a real finding: 5.1% of training labels are thinner than 1:6 — auto-label noise the audit surfaces)</span>
+
+<span class="c">$ python llm_auditor.py ask "Plot the validation loss curve, then tell me the best epoch and the train/validation gap." --verbose</span>
+[tool] plot_training_curve({"metric": "val_loss", "smooth": 1})
+       -&gt; best epoch 54, val_loss min=5.801873 max=12.742161, overfit gap=0.97094, plot=.../audit/plots/val_loss.png
+The best epoch is 54 with a validation loss of 5.802. The overfitting gap is 0.97094.</pre>
+
+<p>
+  Two further scenarios are logged in the README: <code>query_coco_stats</code> (186 images, 351 annotations, mean box area 792 048 px², computed live from the JSON) and <code>render_annotations</code> (decodes the RLE mask, draws it, returns the PNG path and the three box coordinates). When no local LLM is running, a deterministic router produces the same grounded answer and labels itself <code>offline-fallback</code> — it never invents a number.
+</p>
+
+<h2>Results</h2>
+<table>
+  <tr><th style="width:26%">Metric</th><th>Value</th><th style="width:26%">Metric</th><th>Value</th></tr>
+  <tr><td>Images scraped / annotated</td><td>220 / 218</td><td>Annotations</td><td>411 (1.89 per image)</td></tr>
+  <tr><td>Train / val images</td><td>186 / 32</td><td>Train / val boxes</td><td>351 / 60</td></tr>
+  <tr><td>Model parameters</td><td>4,467,717</td><td>Training time</td><td>22 min, 21 s/epoch (CPU)</td></tr>
+  <tr><td>Validation mAP@0.5</td><td><b>0.325</b></td><td>Precision / recall / F1</td><td>0.733 / 0.367 / 0.489</td></tr>
+  <tr><td>AP at IoU 0.10 / 0.30 / 0.75</td><td>0.779 / 0.554 / 0.072</td><td>Inference</td><td>25.2 ms/image (batch 1)</td></tr>
+  <tr><td>RAG documents / chunks</td><td>252 / 266</td><td>Retrieval hit@5 / MRR</td><td>1.000 / 0.958</td></tr>
+  <tr><td>Acceptance checks</td><td>51/51 pass</td><td>Tests</td><td>4 suites pass</td></tr>
+</table>
+
+<p class="note">
+  <b>Honest limitation.</b> The detector finds boards (AP 0.78 at IoU 0.1, recall 0.55) but its boxes are loose — mean best IoU 0.475, median predicted/GT size ratio 1.14 — so AP falls to 0.07 at IoU 0.75. The bottleneck is the width/height regression, not the heatmap: the next step is IoU-aware or log-space size regression, plus more labelled data. The masks are also coarse (SAM at 256² upsampled), which is why training uses boxes.
+</p>
+
+<h2>Reproduce</h2>
+<pre><span class="c"># Python 3.12, CPU-only; exact versions in requirements.txt</span>
+pip install -r requirements.txt &amp;&amp; python -m playwright install chromium
+python collect_and_annotate.py all --max-images 220 --validate   <span class="c"># ~65 min</span>
+python train.py --epochs 60 --img-size 384 --batch-size 8 --out runs/circuitnet   <span class="c"># ~22 min</span>
+python scripts/evaluate.py --run-dir runs/circuitnet             <span class="c"># NMS + PR curve</span>
+python llm_auditor.py build --rebuild &amp;&amp; python llm_auditor.py ask "How healthy is the dataset?"</pre>
+
+<h2>Deliverables and evaluation criteria</h2>
+<table>
+  <tr><th style="width:30%">Criterion (weight)</th><th>How it is met</th></tr>
+  <tr><td><b>Data engineering &amp; geometry</b> (25%)</td><td>One affine/crop matrix reused for image, mask and boxes; boxes re-squared from corners and clipped; unit tests compare transforms to analytic expectations (&lt; 1 px) and check mask centroid vs box centre; COCO validator + 9 schema tests.</td></tr>
+  <tr><td><b>Deep learning</b> (30%)</td><td>Focal loss checked against a hand-computed value; gradients clipped; device chosen once (<code>cuda</code> if available) and every tensor moved explicitly; validation under <code>no_grad</code>; best-weight restore before final evaluation.</td></tr>
+  <tr><td><b>LLM &amp; agentic</b> (25%)</td><td>Five live Python tools, a guarded tool-call loop, four demonstrated scenarios, cited retrieval, a labelled offline fallback and a 12-question retrieval eval (hit@5 1.000, MRR 0.958).</td></tr>
+  <tr><td><b>Software engineering</b> (20%)</td><td>Module boundaries match the brief; argparse CLIs; no absolute paths; <code>ruff check .</code> clean at 120 cols; seeds and runtimes documented; <code>scripts/verify_deliverables.py</code> gates 51 requirements; <code>make</code> targets for every stage.</td></tr>
+</table>
+
+<div class="foot">
+  Private repository: <a href="https://github.com/PravinMandal/augle-ai-pipeline">github.com/PravinMandal/augle-ai-pipeline</a> ·
+  Start at <code>README.md</code>; the end-to-end demo log is in <code>demo/logs/</code>.
+  All figures and numbers were produced by the committed code on a 12-core CPU with no GPU.
+</div>
+
+</body>
+</html>
