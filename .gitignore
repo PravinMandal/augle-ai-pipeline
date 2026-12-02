@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Large training artefacts (regenerate with `python train.py`, ~22 min on CPU).
+# A weights-only copy of the trained checkpoint is committed for inspection.
+runs/*/best.pt
+runs/*/last.pt
+runs/*/events.out.tfevents.*
+runs/*/*.pt
+!runs/circuitnet/best_weights.pt
+
+# OS
+.DS_Store

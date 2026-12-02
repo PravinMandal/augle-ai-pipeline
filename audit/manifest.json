@@ -1,0 +1,24 @@
+{
+  "backend": "sentence-transformers",
+  "built_at": "2026-12-02T20:35:04+00:00",
+  "chunk_overlap": 120,
+  "chunk_size": 800,
+  "corpus_hashes": {
+    "data/annotations/instances_all.json": "a373cebb718ee315425728829a4c3bd46bb8b9946fb3729ba5a43737268f56ad",
+    "data/annotations/instances_train.json": "1cfa8f43e56c8fdcc75dfed27e2878dee77908e151dde6f95e7338ca0870a01c",
+    "data/annotations/instances_val.json": "84826268c81aafb717fd3bdc37fb6006d45f8929d88adb2103a78ffc2b72b268",
+    "data/annotations/scrape_manifest.jsonl": "cbdcb6fa9e6033ab9d9b524803d5e5a1f82f5b18d6f068d3c17f303934b86ef7",
+    "runs/circuitnet/config.json": "0b4a0863b03803df616e169753dc28bfc8907ae1e2e09e80e836e5dae07cce6b",
+    "runs/circuitnet/history.csv": "0de25d81d546b7f457a049e853bbeb208ffa9cbed92b3f2ae170a62d6e13571b",
+    "runs/circuitnet/metrics.json": "48b9734ffe021d46f4e7d26f28fcde7ccdc0cffb1855f2caa53c3960aa8ee6ef"
+  },
+  "dim": 384,
+  "files": {
+    "chunks": "chunks.jsonl",
+    "embeddings": "embeddings.npy",
+    "index": "index.faiss"
+  },
+  "model": "sentence-transformers/all-MiniLM-L6-v2",
+  "num_chunks": 266,
+  "num_documents": 252
+}

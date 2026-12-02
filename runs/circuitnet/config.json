@@ -1,0 +1,14 @@
+{
+  "data_dir": "data",
+  "epochs": 60,
+  "batch_size": 8,
+  "img_size": 384,
+  "lr": 0.003,
+  "weight_decay": 0.0001,
+  "workers": 4,
+  "out": "runs/circuitnet",
+  "patience": 15,
+  "seed": 42,
+  "log_every": 10,
+  "no_tensorboard": false
+}

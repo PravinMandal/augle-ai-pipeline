@@ -1,0 +1,36 @@
+# Augle circuit-board pipeline — pinned environment
+# Python 3.12.  Every version below matches the working `.venv` (pip freeze).
+# Install with:  .venv/bin/pip install -r requirements.txt
+#
+# CPU-only PyTorch wheels.  Remove this line on a CUDA machine and pin the
+# matching CUDA build instead.
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+# --- Deep learning / embeddings -------------------------------------------
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
+sentence-transformers==6.3.0
+transformers==5.25.1
+tokenizers==0.23.3
+huggingface-hub==2.5.0
+safetensors==0.8.0
+
+# --- Retrieval ------------------------------------------------------------
+faiss-cpu==1.16.0
+numpy==2.5.4
+
+# --- Dataset and image tooling -------------------------------------------
+pycocotools==2.0.11
+opencv-python-headless==5.1.0.95
+Pillow==13.0.0
+playwright==1.65.3        # Phase 1 scraper (headless Chromium)
+
+# --- Training telemetry ---------------------------------------------------
+tensorboard==2.21.0
+
+# --- Local LLM client (Ollama exposes an OpenAI-compatible API) -----------
+openai==3.62.2
+
+# --- Plotting and CLI progress -------------------------------------------
+matplotlib==3.11.2
+tqdm==4.70.1

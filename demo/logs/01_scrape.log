@@ -1,0 +1,8 @@
+23:47:14 INFO    augle: Starting scrape: 17 images already present, target 190
+23:47:14 INFO    augle: Querying Commons source: Category:Printed circuit boards
+23:47:16 WARNING augle: Download failed (HTTP 429 downloading image); retry 1/4 in 23.2s
+23:47:39 WARNING augle: Download failed (HTTP 429 downloading image); retry 2/4 in 24.1s
+23:48:04 WARNING augle: Download failed (HTTP 429 downloading image); retry 3/4 in 25.3s
+23:49:38 INFO    augle: Starting scrape: 23 images already present, target 190
+23:49:39 INFO    augle: Querying Commons source: Category:Printed circuit boards
+23:50:12 INFO    augle: Scraped 33/190 (17.4%); 0 rejected; 0.6 min elapsed
