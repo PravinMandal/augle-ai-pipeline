@@ -85,7 +85,7 @@ def main() -> int:
 
     if preds and gts:
         rec, prec = pr_curve(preds, gts)
-        fig, ax = plt.subplots(figsize=(5.2, 4.2))
+        fig, ax = plt.subplots(figsize=(7.4, 3.9))
         ax.plot(rec, prec, marker="o", ms=3, color="#2f6feb")
         ax.set_xlabel("recall")
         ax.set_ylabel("precision")
