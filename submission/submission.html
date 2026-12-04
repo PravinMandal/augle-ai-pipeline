@@ -78,7 +78,7 @@
   Each image record carries <code>source_url</code>, <code>author</code>, <code>license</code> and <code>commons_title</code>.
 </p>
 <ul>
-  <li>219 unique images on disk (one byte-identical Commons re-upload removed by content hash), long side 1 024–2 048 px (median 2 048, 22.6 % below 2 048).</li>
+  <li>219 unique images on disk (one byte-identical Commons re-upload removed by content hash), long side 1 024–2 048 px (median 2 048, 22.8 % below 2 048).</li>
   <li>217 images received at least one box; Grounding DINO scores at or above 0.30, with NMS at IoU 0.6 and at most 12 boxes per image.</li>
   <li>410 annotations after a final IoU above 0.9 dedupe in the writer (411 raw boxes, one duplicate dropped; the writer logs it on every rebuild).</li>
   <li>Split 85/15 by image, stratified by box count, seed 42: 185 / 32 images (350 / 60 boxes).</li>
@@ -111,7 +111,7 @@
 
 <figure>
   <img src="assets/training_curves.jpg" alt="Training curves">
-  <figcaption>Loss, validation mAP@0.5 and the ReduceLROnPlateau steps (60 epochs, 21–32 s per epoch).</figcaption>
+  <figcaption>Loss, validation mAP@0.5 and the ReduceLROnPlateau steps (60 epochs, 32 s per epoch).</figcaption>
 </figure>
 
 <figure>
@@ -130,15 +130,14 @@
   <b>Tools.</b> The LLM is handed four real Python functions. It must call a tool when the question needs live numbers, a plot or a rendered image; every result is returned to the model before it answers, and unknown or malformed calls are guarded. If the tool budget runs out the loop forces a final, tool-free answer instead of giving up.
 </p>
 
-<pre><span class="c">$ python llm_auditor.py ask "Check the training split for duplicate, tiny and extreme-aspect boxes and list the annotation ids." --verbose</span>
+<pre><span class="c">$ python llm_auditor.py ask "How many box pairs overlap above IoU 0.7 in the train split, what is the largest overlap, and what is the smallest box area?" --verbose</span>
 [retrieve] 6 chunks
 [tool] check_annotation_quality({"iou_threshold": 0.7, "max_aspect": 6, "min_area": 64, "split": "train"})
-       -&gt; 0 overlapping pairs, 0 tiny boxes, 21 extreme-aspect boxes
-The training split contains the following duplicate, tiny and extreme aspect ratio boxes:
-- Duplicate boxes: 0   - Tiny boxes: 0   - Extreme-aspect boxes: 21
+       -&gt; 0 pairs at or above IoU 0.7 (max pair IoU 0.5917), 0 tiny boxes, 21 extreme-aspect boxes
+In the train split, there are no box pairs that overlap above an IoU threshold of 0.7. The smallest box area in the train split is 27200.0 px². The largest overlap pair has an IoU of 0.5917.
 <span class="c">(a real finding: 6.0% of training labels are thinner than 1:6, auto-label noise the audit surfaces)</span>
 
-<span class="c">$ python llm_auditor.py ask "Plot the validation loss curve, then tell me the best epoch and the train/validation gap." --verbose</span>
+<span class="c">$ python llm_auditor.py ask "Show the validation loss curve over the last 20 epochs." --verbose</span>
 [tool] plot_training_curve({"metric": "val_loss", "smooth": 1})
        -&gt; best epoch 49, val_loss min=5.365929 max=18.83769, overfit gap=0.785561, plot=.../audit/plots/val_loss.png
 The best epoch is 49 with a validation loss of 5.365929. The overfitting gap is 0.785561.</pre>
@@ -154,7 +153,7 @@ The best epoch is 49 with a validation loss of 5.365929. The overfitting gap is 
   <tr><td>Train / val images</td><td>185 / 32</td><td>Train / val boxes</td><td>350 / 60</td></tr>
   <tr><td>Model parameters</td><td>4,467,717</td><td>Training time</td><td>32 min, 32 s per epoch (CPU)</td></tr>
   <tr><td>Validation mAP@0.5</td><td>0.375</td><td>Precision / recall / F1</td><td>0.724 / 0.350 / 0.472</td></tr>
-  <tr><td>AP at IoU 0.10 / 0.30 / 0.75</td><td>0.748 / 0.538 / 0.138</td><td>Inference</td><td>27.7 ms per image (batch 1)</td></tr>
+  <tr><td>AP at IoU 0.10 / 0.30 / 0.75</td><td>0.748 / 0.538 / 0.138</td><td>Inference</td><td>29.5 ms per image (batch 1, forward + decode)</td></tr>
   <tr><td>RAG documents / chunks</td><td>251 / 265</td><td>Retrieval hit@5 / MRR</td><td>1.000 / 0.917</td></tr>
   <tr><td>Acceptance checks</td><td>51/51 pass</td><td>Tests</td><td>4 suites pass</td></tr>
 </table>

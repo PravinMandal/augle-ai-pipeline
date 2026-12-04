@@ -1,0 +1,3 @@
+$ python scripts/bench_inference.py
+batch 1, 384x384, 4 threads, 5 warm-up + 30 timed passes (forward + decode)
+inference 29.48 ms/image (33.9 images/s)

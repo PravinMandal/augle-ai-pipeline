@@ -361,7 +361,7 @@ After the affine and letterbox, boxes are clipped to the valid image region and 
 | Seed | 42 |
 | Checkpoints | `best.pt`, `last.pt` (model + optimiser + epoch + config + best val) |
 | Logging | TensorBoard scalars per step/epoch and a 20-image augmented GT grid each epoch |
-| Hardware target | 12-core CPU, no GPU; measured 22–32 min for 60 epochs depending on load |
+| Hardware target | 12-core CPU, no GPU; measured 32 min for 60 epochs |
 
 The public API and CLI flags are fixed by `SPEC.md` section 4. The training loop is manual (`zero_grad → forward → loss → backward → clip → step`); there is no Lightning or HF Trainer.
 
@@ -373,7 +373,7 @@ The public API and CLI flags are fixed by `SPEC.md` section 4. The training loop
 - **AP.** Per class, precision/recall are computed over the ranked predictions and integrated with **101-point interpolation** (the COCO convention: 101 recall thresholds from 0.00 to 1.00). `mAP@0.5` is the mean over classes; with one class it equals the class AP.
 - **Precision / recall / F1.** Reported at the operating point chosen by the evaluator (default score threshold 0.05 for decoding, top-k 100), and also stored for the best validation epoch.
 - **Test time.** `test_time_ms_per_image` is measured over the validation loader after warm-up, excluding checkpoint I/O.
-- **What is not claimed.** Every number in this README is copied from the committed artefacts (`metrics.json`, `multi_iou.json`, `audit/manifest.json`, `demo/logs/`); nothing is estimated or borrowed from a paper. The decoder includes greedy NMS, so the reported mAP already reflects it.
+- **What is not claimed.** Every number in this README is measured or computed from the committed artefacts (`metrics.json`, `multi_iou.json`, `audit/inference.json`, `audit/manifest.json`, `demo/logs/`); nothing is estimated or borrowed from a paper. The decoder includes greedy NMS, so the reported mAP already reflects it.
 
 ---
 
@@ -468,7 +468,7 @@ The fallback never computes a number that is not present in a tool result or a r
 
 Real runs against the real corpus (217 images / 410 boxes) with the local
 `qwen2.5:3b-instruct`. Loader progress and the Hugging Face warning are trimmed;
-tool lines, answers and sources are verbatim from `demo/logs/05_audit_questions.log`.
+tool lines and answers are verbatim from `demo/logs/05_audit_questions.log`; retrieved-source lists are trimmed.
 
 **Scenario 1 — live statistics over the COCO JSON (`query_coco_stats`).**
 
@@ -484,15 +484,16 @@ In the training split, there are 185 images and 350 boxes. The median box area f
 **Scenario 2 — recomputing annotation quality from the boxes (`check_annotation_quality`).**
 
 ```text
-$ python llm_auditor.py ask "Are there duplicate or overlapping boxes in the train split? What is the smallest box area?" --verbose
+$ python llm_auditor.py ask "How many box pairs overlap above IoU 0.7 in the train split, what is the largest overlap, and what is the smallest box area?" --verbose
 
 [retrieve] 6 chunks
-[tool] check_annotation_quality({"split": "train"}) -> 0 overlapping pairs, 0 tiny boxes, 21 extreme-aspect boxes
-There are no duplicate or overlapping boxes in the train split. The smallest box area is 27200.0 px^2.
+[tool] check_annotation_quality({"iou_threshold": 0.7, "max_aspect": 6, "min_area": 64, "split": "train"})
+       -> 0 pairs at or above IoU 0.7 (max pair IoU 0.5917), 0 tiny boxes, 21 extreme-aspect boxes
+In the train split, there are no box pairs that overlap above an IoU threshold of 0.7. The smallest box area in the train split is 27200.0 px². The largest overlap pair has an IoU of 0.5917.
 [mode: llm]
 ```
 
-That second number is a genuine finding: 21 of the 350 training boxes are thinner
+That last number is a genuine finding: 21 of the 350 training boxes are thinner
 than 1:6 (6.0%), exactly the kind of auto-label artefact the auditor is meant to
 surface; the tool also reports mask fragmentation and class balance.
 
@@ -516,13 +517,19 @@ $ python llm_auditor.py ask "Render image 37 and report its resolution and how m
 
 [retrieve] 6 chunks
 [tool] render_annotations({"image_id": 37, "split": "val"})
-       -> rendered 3 boxes to .../audit/renders/image_37.png
-The rendered image 37 from the validation split has a resolution of 2048 x 1481 pixels. It contains 3 boxes:
-- Box 1: Annotation ID 67, bounding box [440.0, 139.0, 1128.0, 804.0], score 0.5451.
-- Box 2: Annotation ID 68, bounding box [552.0, 377.0, 376.0, 185.0], score 0.3756.
-- Box 3: Annotation ID 69, bounding box [1088.0, 377.0, 384.0, 185.0], score 0.336.
+       -> image 37 (split train, 2048x1481), 3 boxes, rendered to .../audit/renders/image_37.png
+The rendered image 37 from the train split has the following details:
+- Resolution: 2048 x 1481 pixels
+- Number of boxes: 3
 [mode: llm]
 ```
+
+The requested split was `val`, but image 37 lives in train; the tool resolves the
+real split from the COCO `split` field and reports it instead of echoing the guess.
+
+A fifth question — "What was the best epoch, its validation loss, and did early
+stopping trigger?" — was answered from the index without a tool call, quoting
+epoch 49, loss 5.366 and `stopped_early: False`.
 
 **Offline fallback** is labelled explicitly and still cites retrieved evidence and tool results,
 so the CLI degrades gracefully on a machine without Ollama:
@@ -532,12 +539,8 @@ $ python llm_auditor.py ask "What batch size and learning rate were used, and wh
 
 Offline fallback: no local LLM was available, so this deterministic router used the vector index and live tools directly. Every number below comes from those results.
 Answer: batch size 8; learning rate 0.003; best epoch 49.
-Retrieved evidence:
-- [best_epoch#best_epoch] # Best epoch and overfitting narrative  The best epoch is 49 with validation loss 5.366. ...
 [mode: offline-fallback] deterministic router; no LLM was used.
 ```
-
----
 
 ## Reproducibility
 
@@ -558,9 +561,9 @@ Retrieved evidence:
 | Stage | Target / measurement |
 |---|---|
 | Phase 1, 219 images | Measured **~15 min** scrape + **~50 min** annotate on 4 threads |
-| Phase 2, 60 epochs | Measured **22–32 min** (21–32 s / epoch, 185 train images, 384 px) |
+| Phase 2, 60 epochs | Measured **32 min** (32 s / epoch, 185 train images, 384 px) |
 | Phase 3, fixture index | Measured **0.6 s** for 23 chunks after the MiniLM weights were cached |
-| Phase 3, real index | Measured **6.3 s** for 265 chunks / 251 documents (~60 s including model load) |
+| Phase 3, real index | Measured about **6 s** for 265 chunks / 251 documents (about a minute including model load) |
 
 Real-corpus retrieval quality: **hit@5 = 1.000, MRR = 0.9167** on the 12-question
 labelled set. The fixture numbers in `tests/test_auditor.py` (hit@5 = 1.000,
@@ -600,8 +603,8 @@ The repository also ships an end-to-end acceptance check that reads the real art
 
 - One class only. The evaluator and the detector are built for `circuit_board`, not component-level detection (resistors, ICs, connectors).
 - Automatic labels inherit Grounding DINO/SAM errors: missed small boards, merged neighbouring boxes and occasional false positives. The quality report quantifies some of this but does not fix it.
-- **Boxes are loose, not missed.** Mean best IoU on the validation set is 0.475 and the median
-  predicted/GT size ratio is 1.14, so AP collapses from 0.78 at IoU 0.1 to 0.07 at IoU 0.75.
+- **Boxes are loose, not missed.** Mean best IoU on the validation set is 0.498 and the median
+  predicted/GT size ratio is 1.44, so AP falls from 0.748 at IoU 0.1 to 0.138 at IoU 0.75.
   The heatmap finds the boards; the width/height regression is what needs work (IoU-aware or
   log-space regression instead of plain L1 on cells).
 - The auditor's LLM is a 3B model. It is good at routing and short grounded answers, but it can be verbose, occasionally emits a tool call as text, and should not be trusted for arithmetic it was not given.
@@ -670,7 +673,7 @@ mean best IoU=0.4979 median=0.5317 | pred/GT area ratio mean=2.466 median=1.437
 
 ```text
 $ python llm_auditor.py build --rebuild
-{"num_documents": 251, "num_chunks": 265, "dim": 384, "embed_seconds": 6.32, ...}
+{"num_documents": 251, "num_chunks": 265, "dim": 384, ...}
 
 $ python llm_auditor.py eval
 hit@5 = 1.0 | MRR = 0.9167 | n = 12
@@ -703,7 +706,7 @@ with no GPU.
 | Images with ≥ 1 box after Grounding DINO + SAM | **217** (2 contain no detectable board, 0 empty) |
 | Annotations | **410** (1.89 boxes / image; 411 raw → 1 duplicate dropped) |
 | Median box area fraction | 0.26 (p10 0.04, p90 0.65) |
-| Image resolutions | 1 024–2 048 px long side, median 2 048 px (22.6 % are 1 024–2 047 px) |
+| Image resolutions | 1 024–2 048 px long side, median 2 048 px (22.8 % are 1 024–2 047 px) |
 | Train split | 185 images / 350 boxes |
 | Val split | 32 images / 60 boxes |
 | Schema validation | **PASS**, 0 errors |
@@ -723,8 +726,8 @@ description URL.
 | **mAP@0.5** | **0.375** |
 | Precision / recall / F1 @ best-F1 threshold | 0.724 / 0.350 / 0.472 |
 | AP @ IoU 0.10 / 0.30 / 0.50 / 0.75 | 0.748 / 0.538 / 0.375 / 0.138 |
-| Inference | 27.7 ms / image (384 px, batch 1, 4 CPU threads) |
-| Training time | 32 min (32 s / epoch; 22 min on an idle machine) |
+| Inference | 29.5 ms / image (384 px, batch 1, 4 CPU threads, forward + decode; `demo/logs/08_inference.log`) |
+| Training time | 32 min (32 s / epoch, measured) |
 
 Reading the IoU sweep: the detector *finds* boards reliably but its boxes are
 loose, which is the expected ceiling for a 4.5 M-parameter from-scratch model

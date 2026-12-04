@@ -1,0 +1,10 @@
+{
+  "checkpoint": "runs/circuitnet/best.pt",
+  "img_size": 384,
+  "batch_size": 1,
+  "threads": 4,
+  "warmup": 5,
+  "timed_repeats": 30,
+  "ms_per_image": 29.48,
+  "fps": 33.9
+}

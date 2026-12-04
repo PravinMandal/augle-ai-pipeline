@@ -27,10 +27,13 @@ $PY collect_and_annotate.py annotate $LIMIT --validate 2>&1 | tee demo/logs/02_a
 step "3/4 train ($EPOCHS epochs, CPU)"
 $PY train.py --epochs "$EPOCHS" --img-size 384 --batch-size 8 --out runs/circuitnet 2>&1 | tee demo/logs/03_train.log
 
-step "4/5 localisation sweep (AP at several IoU thresholds)"
+step "4/6 inference benchmark"
+$PY scripts/bench_inference.py 2>&1 | tee demo/logs/08_inference.log
+
+step "5/6 localisation sweep (AP at several IoU thresholds)"
 $PY scripts/eval_multi_iou.py 2>&1 | tee demo/logs/06_multiiou.log
 
-step "5/5 RAG audit index + demo questions"
+step "6/6 RAG audit index + demo questions"
 $PY llm_auditor.py build --rebuild 2>&1 | tee demo/logs/04_audit_build.log
 {
   $PY llm_auditor.py ask "What is the overall health of the dataset? Give counts, class balance and any annotation-quality issues."

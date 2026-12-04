@@ -390,6 +390,7 @@ def _quality_report(
     duplicates: list[dict[str, Any]] = []
     tiny: list[dict[str, Any]] = []
     extreme: list[dict[str, Any]] = []
+    max_pair_iou = 0.0
 
     for image_id, anns in by_image.items():
         for i in range(len(anns)):
@@ -412,6 +413,7 @@ def _quality_report(
             for j in range(i + 1, len(anns)):
                 b = anns[j]
                 iou = _iou_xywh(a["bbox"], b["bbox"])
+                max_pair_iou = max(max_pair_iou, float(iou))
                 if iou >= iou_threshold:
                     record = {
                         "image_id": image_id,
@@ -470,6 +472,8 @@ def _quality_report(
         "max_aspect": max_aspect,
         "images_checked": len(by_image),
         "annotations_checked": sum(len(v) for v in by_image.values()),
+        "max_pair_iou": round(max_pair_iou, 4),
+        "pairs_above_zero": sum(1 for _ in overlapping),
         "min_box_area_px2": round(
             min(float(a.get("area", 0)) for a in coco.get("annotations", [])), 1
         )
@@ -1561,9 +1565,14 @@ def render_annotations(image_id: int = 1, split: str = "train") -> dict[str, Any
     data_dir, _, out_dir = _paths()
     coco = _coco_or_raise(split)
     image = _find_image(coco, int(image_id))
+    resolved_split = split
     if image is None and split != "all":
+        # The caller guessed a split. Search the full corpus and report where
+        # the image actually lives instead of silently claiming the guess.
         coco = _coco_or_raise("all")
         image = _find_image(coco, int(image_id))
+        if image is not None:
+            resolved_split = str(image.get("split") or "all")
     if image is None:
         return {"error": f"image_id {image_id} is not in the {split} split"}
 
@@ -1636,7 +1645,7 @@ def render_annotations(image_id: int = 1, split: str = "train") -> dict[str, Any
     return _jsonable(
         {
             "image_id": int(image_id),
-            "split": split,
+            "split": resolved_split,
             "path": str(out_path.resolve()),
             "width": width,
             "height": height,
@@ -1882,6 +1891,8 @@ SYSTEM_PROMPT = (
     "- duplicates, overlaps, tiny boxes, extreme aspect, fragmented masks, class balance -> check_annotation_quality\n"
     "- loss, mAP, precision, recall, f1, overfitting gap, best epoch, loss/mAP curve -> plot_training_curve\n"
     "- 'image N', render, boxes on a specific image -> render_annotations with image_id=N\n\n"
+    "When a quality tool reports overlaps, state the IoU threshold and the maximum pair IoU; never "
+    "describe boxes as overlapping when none exceed the threshold. "
     "Call exactly ONE tool that the question needs, then answer from its result. Never call the same "
     "tool twice. If a tool returns an error, do not retry it; answer from the context or reply "
     'exactly: "Not in the dataset."'
@@ -2027,7 +2038,8 @@ def _tool_summary(name: str, result: dict[str, Any]) -> str:
     if name == "check_annotation_quality":
         counts = result.get("counts", {})
         return (
-            f"{counts.get('overlapping_pairs')} overlapping pairs, {counts.get('tiny_boxes')} tiny boxes, "
+            f"{counts.get('overlapping_pairs')} pairs at or above IoU {result.get('iou_threshold')} "
+            f"(max pair IoU {result.get('max_pair_iou')}), {counts.get('tiny_boxes')} tiny boxes, "
             f"{counts.get('extreme_aspect_boxes')} extreme-aspect boxes"
         )
     if name == "plot_training_curve":
@@ -2037,7 +2049,11 @@ def _tool_summary(name: str, result: dict[str, Any]) -> str:
             f"plot={result.get('path')}"
         )
     if name == "render_annotations":
-        return f"rendered {result.get('num_boxes')} boxes to {result.get('path')}"
+        return (
+            f"image {result.get('image_id')} (split {result.get('split')}, "
+            f"{result.get('width')}x{result.get('height')}), {result.get('num_boxes')} boxes, "
+            f"rendered to {result.get('path')}"
+        )
     if name == "retrieval_eval":
         return f"hit@{result.get('k')}={result.get('hit_at_k')}, MRR={result.get('mrr')}"
     return json.dumps(result, default=str)[:300]
