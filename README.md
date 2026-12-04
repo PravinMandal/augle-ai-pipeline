@@ -267,7 +267,7 @@ The heatmap is extremely imbalanced: a handful of centre pixels are positive and
 
 **Why tool-calling instead of pure RAG.**
 
-Retrieval is good at "what does the document say" and bad at "count the boxes", "find duplicate boxes", "plot the loss curve" or "draw image 17". A pure-RAG answer can only paraphrase retrieved text, so counts drift and artefacts cannot be produced. Tools make the numeric questions exact and let the model attach a real PNG. Retrieval still supplies the narrative context, so the model is not guessing from tool output alone. The loop is deliberately small: crisp tool descriptions, a strict system prompt, at most six rounds, duplicate-call detection and malformed-argument handling. If the model never converges, the harness synthesises an answer from the collected tool results and retrieved chunks.
+Retrieval is good at "what does the document say" and bad at "count the boxes", "find duplicate boxes", "plot the loss curve" or "draw image 17". A pure-RAG answer can only paraphrase retrieved text, so counts drift and artefacts cannot be produced. Tools make the numeric questions exact and let the model attach a real PNG. Retrieval still supplies the narrative context, so the model is not guessing from tool output alone. The loop is deliberately small: crisp tool descriptions, a strict system prompt, at most six rounds, duplicate-call detection and malformed-argument handling. If the model exhausts its tool budget, the harness forces one final tool-free completion and only falls back to a synthesised transcript if that also fails.
 
 ---
 
