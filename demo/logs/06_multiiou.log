@@ -1,0 +1,6 @@
+$ python scripts/eval_multi_iou.py
+checkpoint runs/circuitnet/best.pt | val 32 images / 60 GT boxes
+AP@0.1=0.7479 AP@0.3=0.5378 AP@0.5=0.3753 AP@0.75=0.1379
+mAP@0.5=0.3753 P=0.7241 R=0.35 F1=0.4719
+mean best IoU=0.4979 median=0.5317
+pred/GT area ratio mean=2.466 median=1.437

@@ -161,6 +161,35 @@ def _fake_record(index: int, boxes: int = 1) -> dict:
     }
 
 
+def test_manifest_dedupes_identical_files() -> None:
+    """A byte-identical re-upload must collapse to one manifest row."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        images_dir = root / "images"
+        images_dir.mkdir()
+        payload = np.full((24, 32, 3), 128, dtype=np.uint8)
+        for name in ("000001.jpg", "000002.jpg"):
+            Image.fromarray(payload).save(images_dir / name, format="JPEG")
+        manifest_path = root / "manifest.jsonl"
+        rows = [
+            {
+                "id": index,
+                "file_name": name,
+                "title": f"File:{name}",
+                "source_url": f"https://example.org/{name}",
+                "width": 32,
+                "height": 24,
+            }
+            for index, name in enumerate(("000001.jpg", "000002.jpg"), start=1)
+        ]
+        manifest_path.write_text(
+            "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+        )
+        loaded = pipeline._load_manifest(manifest_path, images_dir)
+        assert len(loaded) == 1, f"expected 1 unique image, got {len(loaded)}"
+        assert loaded[0]["file_name"] == "000001.jpg"
+
+
 def test_split_disjoint_and_stratified() -> None:
     """Splits are disjoint image-level sets covering every box count."""
     records = [_fake_record(i, boxes=(i % 5) + 1) for i in range(200)]
@@ -195,9 +224,11 @@ def _make_coco_fixture(root: Path, count: int = 80) -> tuple[Path, Path]:
     for index in range(1, count + 1):
         file_name = f"{index:06d}.jpg"
         width, height = 128, 96
-        Image.fromarray(np.full((height, width, 3), 200, dtype=np.uint8)).save(
-            images_dir / file_name, format="JPEG"
-        )
+        # Unique pixel content per image: the manifest now dedupes identical
+        # files, so a fixture of 80 identical JPEGs would collapse to one.
+        rng = np.random.default_rng(index)
+        pixels = rng.integers(0, 256, (height, width, 3), dtype=np.uint8)
+        Image.fromarray(pixels).save(images_dir / file_name, format="JPEG")
         manifest.append(
             {
                 "id": index,

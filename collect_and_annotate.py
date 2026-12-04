@@ -552,6 +552,30 @@ def _load_manifest(path: Path, images_dir: Path) -> list[dict[str, Any]]:
         unique.append(record)
     kept = unique
 
+    # Deduplicate by file content, preserving first occurrence.  Commons hosts
+    # the same photo under several titles; a byte-identical copy in the corpus
+    # would otherwise sit in two splits and leak between train and val.
+    import hashlib
+
+    seen_hashes: dict[str, str] = {}
+    content_unique: list[dict[str, Any]] = []
+    for record in kept:
+        file_name = str(record["file_name"])
+        digest = hashlib.sha256((images_dir / file_name).read_bytes()).hexdigest()
+        if digest in seen_hashes:
+            LOGGER.warning(
+                "Dropping duplicate image %s (identical to %s, sha256 %s)",
+                file_name,
+                seen_hashes[digest],
+                digest[:12],
+            )
+            dropped += 1
+            changed = True
+            continue
+        seen_hashes[digest] = file_name
+        content_unique.append(record)
+    kept = content_unique
+
     if dropped or changed:
         if dropped:
             LOGGER.warning("Dropping %d unusable/duplicate manifest records", dropped)
@@ -1074,6 +1098,7 @@ def annotate(
     resume: bool = True,
     workers: int = 8,
     validate: bool = False,
+    split_from: Path | None = None,
 ) -> int:
     """Annotate manifest images, assemble COCO splits and optionally validate.
 
@@ -1086,6 +1111,30 @@ def annotate(
     manifest_path = annotations_dir / "scrape_manifest.jsonl"
     raw_path = annotations_dir / "raw_annotations.jsonl"
     annotations_dir.mkdir(parents=True, exist_ok=True)
+
+    # Guard against silently reusing boxes produced by a different detector
+    # configuration.  The cache is keyed by image id only, so without this a
+    # changed prompt/threshold/model would keep stale annotations forever.
+    fingerprint = {
+        "annotator": ANNOTATOR,
+        "prompt": PROMPT,
+        "box_threshold": round(float(box_threshold), 4),
+        "text_threshold": round(float(text_threshold), 4),
+        "use_sam": bool(use_sam),
+        "nms_iou": NMS_IOU,
+        "max_boxes": MAX_BOXES_PER_IMAGE,
+    }
+    meta_path = annotations_dir / "raw_annotations.meta.json"
+    if resume and meta_path.exists():
+        previous_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        if previous_meta != fingerprint:
+            raise RuntimeError(
+                "Annotation cache was built with a different configuration:\n"
+                f"  cached: {previous_meta}\n  now:    {fingerprint}\n"
+                "Re-run with --no-resume to re-annotate, or restore the old flags."
+            )
+    else:
+        meta_path.write_text(json.dumps(fingerprint, indent=2) + "\n", encoding="utf-8")
 
     manifest = _load_manifest(manifest_path, images_dir)
     if not manifest:
@@ -1148,9 +1197,10 @@ def annotate(
 
     raw_records = _read_jsonl(raw_path)
     raw_records.sort(key=lambda record: int(record["image_id"]))
-    if cap > 0:
-        allowed = {int(record["id"]) for record in manifest}
-        raw_records = [r for r in raw_records if int(r["image_id"]) in allowed]
+    # Only keep records whose image is still in the manifest: a stale cache
+    # entry for a removed (duplicate) image must not be counted or written.
+    allowed = {int(record["id"]) for record in manifest}
+    raw_records = [r for r in raw_records if int(r["image_id"]) in allowed]
 
     annotated = [record for record in raw_records if record.get("annotations")]
     empty = len(raw_records) - len(annotated)
@@ -1175,6 +1225,7 @@ def annotate(
         annotations_dir,
         box_threshold=box_threshold,
         seed=SPLIT_SEED,
+        split_from=split_from,
     )
 
     if validate:
@@ -1360,6 +1411,7 @@ def build_coco_splits(
     *,
     box_threshold: float,
     seed: int = SPLIT_SEED,
+    split_from: Path | None = None,
 ) -> dict[str, int]:
     """Write ``instances_all.json``, ``instances_train.json`` and val.
 
@@ -1368,6 +1420,7 @@ def build_coco_splits(
     Returns a small count summary.
     """
     enriched: list[dict[str, Any]] = []
+    duplicates_dropped = 0
     for record in annotated:
         manifest_record = manifest_by_id.get(int(record["image_id"]))
         if manifest_record is None:
@@ -1375,19 +1428,55 @@ def build_coco_splits(
                 "Skipping annotation for unknown image id %s", record["image_id"]
             )
             continue
+        before = len(record["annotations"])
+        deduped = dedupe_annotations(record["annotations"])
+        if len(deduped) < before:
+            LOGGER.info(
+                "Image %s (%s): dropped %d duplicate box(es) at IoU>0.90",
+                record["image_id"],
+                manifest_record.get("file_name"),
+                before - len(deduped),
+            )
+            duplicates_dropped += before - len(deduped)
         enriched.append(
             {
                 "manifest": manifest_record,
-                "annotations": dedupe_annotations(record["annotations"]),
+                "annotations": deduped,
             }
         )
+    if duplicates_dropped:
+        LOGGER.info("Duplicate-box dedupe removed %d annotation(s)", duplicates_dropped)
 
     if not enriched:
         raise RuntimeError("No manifested annotations to assemble")
     enriched.sort(key=lambda record: int(record["manifest"]["id"]))
 
     licenses, license_lookup = _license_table(enriched)
-    train_records, val_records = assign_split(enriched, seed=seed)
+    if split_from is not None:
+        # Pin membership to a previous split so that adding or removing an
+        # image never moves an already-trained-on image into validation.
+        pinned = {
+            image["file_name"]
+            for image in json.loads(split_from.read_text(encoding="utf-8"))["images"]
+        }
+        train_records = [
+            record
+            for record in enriched
+            if record["manifest"]["file_name"] in pinned
+        ]
+        val_records = [
+            record
+            for record in enriched
+            if record["manifest"]["file_name"] not in pinned
+        ]
+        LOGGER.info(
+            "Pinned split from %s: train=%d val=%d",
+            split_from,
+            len(train_records),
+            len(val_records),
+        )
+    else:
+        train_records, val_records = assign_split(enriched, seed=seed)
 
     def license_of(record: dict[str, Any]) -> int:
         manifest_record = record["manifest"]
@@ -1862,6 +1951,12 @@ def build_parser() -> argparse.ArgumentParser:
     annotate_parser = sub.add_parser("annotate", help="DINO + SAM annotate and build COCO")
     add_common(annotate_parser)
     annotate_parser.add_argument(
+        "--split-from",
+        type=Path,
+        default=None,
+        help="pin train/val membership to the images of an existing COCO file",
+    )
+    annotate_parser.add_argument(
         "--max-images",
         type=_positive_int,
         default=0,
@@ -1892,6 +1987,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     all_parser = sub.add_parser("all", help="scrape, annotate and validate")
     add_common(all_parser)
+    all_parser.add_argument(
+        "--split-from",
+        type=Path,
+        default=None,
+        help="pin train/val membership to the images of an existing COCO file",
+    )
     all_parser.add_argument(
         "--max-images",
         type=_positive_int,
@@ -1952,6 +2053,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     resume=args.resume,
                     workers=args.workers,
                     validate=args.validate,
+                    split_from=args.split_from,
                 )
                 LOGGER.info("Done: %d images annotated", annotated)
                 return 0
@@ -1976,6 +2078,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     resume=args.resume,
                     workers=args.workers,
                     validate=args.validate,
+                    split_from=args.split_from,
                 )
                 return 0
     except SystemExit:

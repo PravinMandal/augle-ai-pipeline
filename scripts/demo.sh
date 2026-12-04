@@ -13,7 +13,7 @@ mkdir -p demo/logs
 if [[ "${FAST:-0}" == "1" ]]; then
   IMAGES=24; EPOCHS=3; LIMIT="--limit 24"
 else
-  IMAGES=220; EPOCHS=60; LIMIT=""
+  IMAGES=219; EPOCHS=60; LIMIT=""
 fi
 
 step() { printf '\n\033[1;36m== %s ==\033[0m\n' "$*"; }
@@ -27,7 +27,10 @@ $PY collect_and_annotate.py annotate $LIMIT --validate 2>&1 | tee demo/logs/02_a
 step "3/4 train ($EPOCHS epochs, CPU)"
 $PY train.py --epochs "$EPOCHS" --img-size 384 --batch-size 8 --out runs/circuitnet 2>&1 | tee demo/logs/03_train.log
 
-step "4/4 RAG audit index + demo questions"
+step "4/5 localisation sweep (AP at several IoU thresholds)"
+$PY scripts/eval_multi_iou.py 2>&1 | tee demo/logs/06_multiiou.log
+
+step "5/5 RAG audit index + demo questions"
 $PY llm_auditor.py build --rebuild 2>&1 | tee demo/logs/04_audit_build.log
 {
   $PY llm_auditor.py ask "What is the overall health of the dataset? Give counts, class balance and any annotation-quality issues."
@@ -36,4 +39,4 @@ $PY llm_auditor.py build --rebuild 2>&1 | tee demo/logs/04_audit_build.log
 } 2>&1 | tee demo/logs/05_audit_questions.log
 
 step "done"
-$PY scripts/verify_deliverables.py | tee demo/logs/06_verify.log
+$PY scripts/verify_deliverables.py | tee demo/logs/07_verify.log

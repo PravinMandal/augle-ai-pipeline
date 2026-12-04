@@ -352,6 +352,49 @@ def test_stale_index_is_refused() -> None:
         _setup()
 
 
+def test_chunking_never_starts_mid_word() -> None:
+    text = ("word " * 300) + "https://example.org/" + ("segment_" * 120)
+    chunks = auditor.chunk_text(text, chunk_size=200, overlap=20)
+    assert chunks, "chunker returned nothing"
+    assert all(len(c) <= 220 for c in chunks), "chunk exceeded size + overlap"
+    for chunk in chunks[1:]:
+        assert not chunk.startswith("_"), f"chunk starts mid-token: {chunk[:40]!r}"
+
+
+def test_offline_refuses_out_of_scope() -> None:
+    assert auditor._out_of_scope_answer("How many dogs are in the dataset?") == "Not in the dataset."
+    assert auditor._out_of_scope_answer("Are there cars in the images?") == "Not in the dataset."
+    refusal = auditor._out_of_scope_answer("What is the mAP on the test split?")
+    assert refusal is not None and "no test split" in refusal
+    assert auditor._out_of_scope_answer("How many boxes are tiny?") is None
+    assert auditor._out_of_scope_answer("What is the best epoch?") is None
+
+
+def test_quality_rejects_bad_arguments() -> None:
+    _setup()
+    assert "error" in auditor.check_annotation_quality(min_area=0)
+    assert "error" in auditor.check_annotation_quality(iou_threshold=1.5)
+    assert "error" in auditor.check_annotation_quality(max_aspect=0.5)
+
+
+def test_index_rebuilds_when_corpus_changes() -> None:
+    root = _setup()
+    _ensure_index(root)
+    train = root / "data" / "annotations" / "instances_train.json"
+    payload = json.loads(train.read_text())
+    # Unique per run: the fixture directory persists between invocations.
+    import uuid
+
+    payload["info"]["date_created"] = f"2099-01-01T00:00:{uuid.uuid4().hex[:6]}"
+    train.write_text(json.dumps(payload))
+    summary = auditor.build_index(
+        data_dir=str(root / "data"),
+        runs_dir=str(root / "runs"),
+        out_dir=str(root / "audit"),
+    )
+    assert not summary.get("reused"), "stale index was reused after the corpus changed"
+
+
 def test_tools_are_json_serialisable() -> None:
     root = _setup()
     out_dir = _ensure_index(root)
@@ -424,6 +467,10 @@ _TESTS = [
     test_chunker_invariants,
     test_index_build_and_round_trip,
     test_stale_index_is_refused,
+    test_chunking_never_starts_mid_word,
+    test_offline_refuses_out_of_scope,
+    test_quality_rejects_bad_arguments,
+    test_index_rebuilds_when_corpus_changes,
     test_tools_are_json_serialisable,
     test_offline_fallback_never_crashes,
     test_llm_tool_call_round_trip,

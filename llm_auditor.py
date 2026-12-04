@@ -184,11 +184,23 @@ def _stats(values: Sequence[float]) -> dict[str, float | int | None]:
     vals = [float(v) for v in values if v is not None]
     if not vals:
         return {"count": 0, "min": None, "mean": None, "median": None, "max": None}
+    ordered = sorted(vals)
+
+    def percentile(q: float) -> float:
+        if len(ordered) == 1:
+            return ordered[0]
+        pos = q * (len(ordered) - 1)
+        lo = int(pos)
+        hi = min(lo + 1, len(ordered) - 1)
+        return ordered[lo] + (ordered[hi] - ordered[lo]) * (pos - lo)
+
     return {
         "count": len(vals),
         "min": round(min(vals), 3),
+        "p10": round(percentile(0.10), 3),
         "mean": round(statistics.fmean(vals), 3),
         "median": round(statistics.median(vals), 3),
+        "p90": round(percentile(0.90), 3),
         "max": round(max(vals), 3),
     }
 
@@ -245,7 +257,19 @@ def chunk_text(
             return [t[i : i + chunk_size] for i in range(0, len(t), chunk_size)]
         sep = sep_list[0]
         if sep == "":
-            return [t[i : i + chunk_size] for i in range(0, len(t), chunk_size)]
+            # Hard split: backtrack to the last space so a chunk never starts
+            # mid-word (a long URL used to begin with "technician_monitors...").
+            out = []
+            start = 0
+            while start < len(t):
+                end = min(start + chunk_size, len(t))
+                if end < len(t):
+                    cut = t.rfind(" ", start, end)
+                    if cut > start + chunk_size // 2:
+                        end = cut + 1
+                out.append(t[start:end])
+                start = end
+            return out
         parts = t.split(sep)
         pieces: list[str] = []
         for i, part in enumerate(parts):
@@ -339,6 +363,22 @@ def _combined_corpus(
     }
 
 
+def _decode_rle(segmentation: dict[str, Any]) -> Any:
+    """Decode one COCO RLE mask to a 2-D uint8 array, or None on failure."""
+    try:
+        from pycocotools import mask as mask_utils
+
+        counts = segmentation["counts"]
+        if isinstance(counts, str):
+            counts = counts.encode("ascii")
+        decoded = mask_utils.decode({"size": list(segmentation["size"]), "counts": counts})
+        if decoded.ndim == 3:
+            decoded = decoded[:, :, 0]
+        return decoded
+    except Exception:
+        return None
+
+
 def _quality_report(
     coco: dict[str, Any],
     iou_threshold: float = 0.7,
@@ -387,22 +427,75 @@ def _quality_report(
     overlapping.sort(key=lambda r: r["iou"], reverse=True)
     tiny.sort(key=lambda r: r["area"])
     extreme.sort(key=lambda r: r["aspect"], reverse=True)
+
+    # Class balance: the brief asks the auditor to flag class imbalance, and a
+    # single-class corpus should say so explicitly rather than stay silent.
+    category_name = {int(c["id"]): str(c["name"]) for c in coco.get("categories", [])}
+    class_counts: dict[str, int] = {}
+    for ann in coco.get("annotations", []):
+        name = category_name.get(int(ann.get("category_id", 0)), "unknown")
+        class_counts[name] = class_counts.get(name, 0) + 1
+    values = [v for v in class_counts.values() if v]
+    imbalance = round(max(values) / min(values), 3) if len(values) > 1 else 1.0
+
+    # Over-segmentation: count connected components per mask.  A mask that
+    # decodes into several disjoint blobs usually means SAM split one board.
+    import cv2
+
+    fragmented: list[dict[str, Any]] = []
+    extra_components = 0
+    for ann in coco.get("annotations", []):
+        segmentation = ann.get("segmentation") or {}
+        if not isinstance(segmentation, dict) or "counts" not in segmentation:
+            continue
+        mask = _decode_rle(segmentation)
+        if mask is None:
+            continue
+        count, _ = cv2.connectedComponents(mask.astype("uint8"), connectivity=8)
+        components = max(0, count - 1)
+        if components > 1:
+            extra_components += components - 1
+            fragmented.append(
+                {
+                    "image_id": int(ann["image_id"]),
+                    "annotation_id": int(ann["id"]),
+                    "components": components,
+                }
+            )
+    fragmented.sort(key=lambda r: -r["components"])
+
     return {
         "iou_threshold": iou_threshold,
         "min_area": min_area,
         "max_aspect": max_aspect,
         "images_checked": len(by_image),
         "annotations_checked": sum(len(v) for v in by_image.values()),
+        "min_box_area_px2": round(
+            min(float(a.get("area", 0)) for a in coco.get("annotations", [])), 1
+        )
+        if coco.get("annotations")
+        else None,
+        "median_box_area_px2": round(
+            statistics.median([float(a.get("area", 0)) for a in coco.get("annotations", [])]), 1
+        )
+        if coco.get("annotations")
+        else None,
         "counts": {
             "overlapping_pairs": len(overlapping),
             "duplicate_boxes": len(duplicates),
             "tiny_boxes": len(tiny),
             "extreme_aspect_boxes": len(extreme),
+            "fragmented_masks": len(fragmented),
+            "extra_mask_components": extra_components,
+            "classes": len(class_counts),
+            "class_imbalance_ratio": imbalance,
         },
+        "class_counts": class_counts,
         "overlapping_pairs": overlapping[:100],
         "duplicate_boxes": duplicates[:100],
         "tiny_boxes": tiny[:100],
         "extreme_aspect_boxes": extreme[:100],
+        "fragmented_masks": fragmented[:100],
     }
 
 
@@ -487,6 +580,10 @@ def _build_documents() -> list[dict[str, Any]]:
 
     widths = [float(i.get("width", 0)) for i in images if i.get("width")]
     heights = [float(i.get("height", 0)) for i in images if i.get("height")]
+    _dims = {
+        int(i["id"]): (float(i.get("width", 0)), float(i.get("height", 0)))
+        for i in images
+    }
     areas = [float(a.get("area", 0)) for a in annotations]
     boxes_per_image = [len(by_image.get(int(i["id"]), [])) for i in images]
     total_images = len(images)
@@ -902,6 +999,27 @@ def _model_for(backend: str) -> str:
     return EMBED_MODEL_ST if backend == "sentence-transformers" else EMBED_MODEL_OLLAMA
 
 
+def _corpus_hashes(data_path: Path, run_path: Path) -> dict[str, str]:
+    """SHA-256 of every file the index is built from."""
+    corpus_files = [
+        data_path / "annotations" / "instances_train.json",
+        data_path / "annotations" / "instances_val.json",
+        data_path / "annotations" / "instances_all.json",
+        data_path / "annotations" / "scrape_manifest.jsonl",
+        run_path / "circuitnet" / "metrics.json",
+        run_path / "circuitnet" / "history.csv",
+        run_path / "circuitnet" / "config.json",
+    ]
+    hashes: dict[str, str] = {}
+    for path in corpus_files:
+        if path.exists():
+            try:
+                hashes[str(path)] = _sha256(path)
+            except OSError:
+                continue
+    return hashes
+
+
 def build_index(
     data_dir: str = DEFAULT_DATA_DIR,
     runs_dir: str = DEFAULT_RUNS_DIR,
@@ -928,17 +1046,25 @@ def build_index(
                     f"({existing.get('model')}); requested {backend}. "
                     "Run `python llm_auditor.py build --rebuild` to rebuild it."
                 )
-            loaded = _load_assets(out_path)
-            summary = dict(existing)
-            summary.update(
-                {
-                    "reused": True,
-                    "out_dir": str(out_path.resolve()),
-                    "num_chunks": len(loaded["chunks"]),
-                }
-            )
-            print(f"Reusing existing index at {out_path} ({summary['num_chunks']} chunks).")
-            return _jsonable(summary)
+            stored_hashes = existing.get("corpus_hashes") or {}
+            if stored_hashes and stored_hashes != _corpus_hashes(data_path, run_path):
+                print(
+                    "Corpus changed since the index was built (hash mismatch); "
+                    "rebuilding instead of serving stale chunks."
+                )
+                rebuild = True
+            else:
+                loaded = _load_assets(out_path)
+                summary = dict(existing)
+                summary.update(
+                    {
+                        "reused": True,
+                        "out_dir": str(out_path.resolve()),
+                        "num_chunks": len(loaded["chunks"]),
+                    }
+                )
+                print(f"Reusing existing index at {out_path} ({summary['num_chunks']} chunks).")
+                return _jsonable(summary)
 
     backend = _resolve_backend(embed_backend)
 
@@ -946,13 +1072,15 @@ def build_index(
     chunks: list[dict[str, Any]] = []
     for doc in docs:
         pieces = chunk_text(doc["text"])
+        heading = doc["text"].splitlines()[0][:90]
         for index, piece in enumerate(pieces):
+            text = piece if index == 0 else f"[{heading} — continued]\n{piece}"
             chunk: dict[str, Any] = {
                 "doc_id": doc["doc_id"],
                 "chunk_id": f"{doc['doc_id']}#{index}",
                 "source": doc["source"],
                 "section": doc["section"],
-                "text": piece,
+                "text": text,
             }
             if "image_id" in doc:
                 chunk["image_id"] = doc["image_id"]
@@ -992,22 +1120,7 @@ def build_index(
     np.save(out_path / "embeddings.npy", matrix)
     faiss.write_index(index, str(out_path / "index.faiss"))
 
-    corpus_files = [
-        data_path / "annotations" / "instances_train.json",
-        data_path / "annotations" / "instances_val.json",
-        data_path / "annotations" / "instances_all.json",
-        data_path / "annotations" / "scrape_manifest.jsonl",
-        run_path / "circuitnet" / "metrics.json",
-        run_path / "circuitnet" / "history.csv",
-        run_path / "circuitnet" / "config.json",
-    ]
-    hashes: dict[str, str] = {}
-    for path in corpus_files:
-        if path.exists():
-            try:
-                hashes[str(path)] = _sha256(path)
-            except OSError:
-                continue
+    hashes = _corpus_hashes(data_path, run_path)
 
     manifest = {
         "built_at": _now_iso(),
@@ -1244,6 +1357,10 @@ def query_coco_stats(split: str = "train", group_by: str = "class", top_k: int =
     boxes_per_image = [len(by_image.get(int(i["id"]), [])) for i in images]
     widths = [float(i.get("width", 0)) for i in images if i.get("width")]
     heights = [float(i.get("height", 0)) for i in images if i.get("height")]
+    _dims = {
+        int(i["id"]): (float(i.get("width", 0)), float(i.get("height", 0)))
+        for i in images
+    }
 
     result: dict[str, Any] = {
         "split": split,
@@ -1255,6 +1372,13 @@ def query_coco_stats(split: str = "train", group_by: str = "class", top_k: int =
             "boxes_per_image": _stats(boxes_per_image),
         },
         "box_area_px2": _stats(areas),
+        "box_area_fraction": _stats(
+            [
+                float(a.get("area", 0)) / (dims[0] * dims[1])
+                for a in annotations
+                if (dims := _dims.get(int(a.get("image_id", -1)))) and dims[0] > 0 and dims[1] > 0
+            ]
+        ),
         "image_width_px": _stats(widths),
         "image_height_px": _stats(heights),
     }
@@ -1319,6 +1443,12 @@ def check_annotation_quality(
         split = "val"
     if split not in ("train", "val", "all"):
         return {"error": f"unknown split {split!r}; use train, val or all"}
+    if not 0.0 < float(iou_threshold) <= 1.0:
+        return {"error": "iou_threshold must be in (0, 1]"}
+    if float(min_area) < 1.0:
+        return {"error": "min_area must be >= 1 pixel"}
+    if float(max_aspect) < 1.0:
+        return {"error": "max_aspect must be >= 1"}
     coco = _coco_or_raise(split)
     report = _quality_report(
         coco,
@@ -1355,7 +1485,8 @@ def plot_training_curve(metric: str = "val_loss", smooth: int = 1) -> dict[str, 
 
     lower_is_better = "loss" in metric.lower()
     pick = min if lower_is_better else max
-    best_index = pick(range(len(plotted)), key=lambda i: plotted[i])
+    # Best epoch is defined on the raw series; smoothing only affects the line.
+    best_index = pick(range(len(values)), key=lambda i: values[i])
 
     gap = None
     try:
@@ -1686,21 +1817,12 @@ TOOLS: list[dict[str, Any]] = [
             },
         },
     },
-    {
-        "type": "function",
-        "function": {
-            "name": "retrieval_eval",
-            "description": "Score retrieval on the 12 packaged labelled questions; returns hit@k and MRR.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "k": {"type": "integer", "description": "Cutoff k (default 5)."},
-                },
-                "required": [],
-            },
-        },
-    },
 ]
+
+# ``retrieval_eval`` stays available on the CLI (``llm_auditor.py eval``) and to
+# ``ask``'s deterministic router, but it is deliberately *not* offered to the
+# chat model: it measures the retriever rather than the corpus, and in practice
+# the model preferred it over tools that answer the question.
 
 _TOOL_IMPL = {
     "query_coco_stats": query_coco_stats,
@@ -1716,6 +1838,22 @@ def call_tool(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
     if name not in _TOOL_IMPL:
         return {"error": f"unknown tool {name!r}; available: {sorted(_TOOL_IMPL)}"}
     args = dict(args or {})
+    # Small models sometimes invent parameters (``split`` on a tool that has
+    # none). Drop anything the callable does not accept instead of failing the
+    # whole turn, and record what was ignored.
+    import inspect
+
+    signature = inspect.signature(_TOOL_IMPL[name])
+    accepts_var_kw = any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in signature.parameters.values()
+    )
+    ignored = []
+    if not accepts_var_kw:
+        for key in list(args):
+            if key not in signature.parameters:
+                ignored.append(key)
+                del args[key]
     try:
         result = _TOOL_IMPL[name](**args)
     except TypeError as exc:
@@ -1724,6 +1862,9 @@ def call_tool(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         return {"error": str(exc)}
     except Exception as exc:  # never let a tool crash the agent loop
         return {"error": f"{type(exc).__name__}: {exc}"}
+    if ignored and isinstance(result, dict) and "error" not in result:
+        result = dict(result)
+        result["ignored_arguments"] = ignored
     return _jsonable(result)
 
 
@@ -1735,9 +1876,15 @@ SYSTEM_PROMPT = (
     "You are the Augle dataset auditor. Answer ONLY from the RETRIEVED CONTEXT and TOOL RESULTS "
     "provided to you. Never invent numbers, metrics, filenames or facts. Cite evidence inline as "
     "[source] or [source#doc_id]. If the retrieved context and tool results do not support an answer, "
-    'reply exactly: "Not in the dataset." Use a tool only when the retrieved context lacks exact live '
-    "numbers (counts, quality issues) or when the user asks for a plot or rendered image. Prefer at "
-    "most one or two tool calls. Be concise, concrete and honest about uncertainty."
+    'reply exactly: "Not in the dataset."\n\n'
+    "Tool routing - follow it, do not improvise:\n"
+    "- image/box/annotation counts, area, area fraction, licences, resolution -> query_coco_stats\n"
+    "- duplicates, overlaps, tiny boxes, extreme aspect, fragmented masks, class balance -> check_annotation_quality\n"
+    "- loss, mAP, precision, recall, f1, overfitting gap, best epoch, loss/mAP curve -> plot_training_curve\n"
+    "- 'image N', render, boxes on a specific image -> render_annotations with image_id=N\n\n"
+    "Call exactly ONE tool that the question needs, then answer from its result. Never call the same "
+    "tool twice. If a tool returns an error, do not retry it; answer from the context or reply "
+    'exactly: "Not in the dataset."'
 )
 
 
@@ -1809,6 +1956,7 @@ def _chat_completion(client: Any, messages: list[dict[str, Any]], tools: bool = 
                 "model": OLLAMA_CHAT_MODEL,
                 "messages": messages,
                 "temperature": LLM_TEMPERATURE,
+                "seed": 0,
                 "timeout": LLM_TIMEOUT,
             }
             if tools:
@@ -2043,6 +2191,29 @@ def _ask_llm(
             )
         continue
 
+    # Tool rounds are exhausted (or the model went blank).  Force one final
+    # completion with tools disabled so the model must answer from what it
+    # already has, instead of leaving the user with a fallback transcript.
+    messages.append(
+        {
+            "role": "user",
+            "content": (
+                "Using the tool results and retrieved context above, write the final answer "
+                "now as a complete sentence that states every value the tool returned "
+                "(counts, resolution, box count, best epoch, loss, gap, path). Do not end "
+                "with a colon. If the context does not answer the question, reply exactly: "
+                "Not in the dataset."
+            ),
+        }
+    )
+    try:
+        response = _chat_completion(client, messages, tools=False)
+        content = (response.choices[0].message.content or "").strip()
+        if content:
+            return content, tool_log
+    except Exception as exc:
+        if verbose:
+            print(f"[llm] final answer failed: {exc}")
     return _synthesise(question, retrieved, tool_log, "max tool rounds reached"), tool_log
 
 
@@ -2149,6 +2320,17 @@ def _grounded_facts(question: str, retrieved: Sequence[dict[str, Any]]) -> list[
 
     facts: list[str] = []
     config_text = first_text("training_config")
+    if not config_text:
+        # The config chunk can lose the ranking to epoch rows; if the question
+        # asks about hyperparameters, read it straight from the index.
+        if re.search(r"batch|learning rate|\blr\b|weight decay|optimizer|epochs", lowered):
+            try:
+                for chunk in _load_assets(_paths()[2])["chunks"]:
+                    if chunk.get("doc_id") == "training_config":
+                        config_text = str(chunk.get("text", ""))
+                        break
+            except Exception:
+                config_text = ""
     if "batch size" in lowered:
         value = grab(config_text, r"batch_size[:\s=]+([0-9]+)")
         if value:
@@ -2216,10 +2398,58 @@ def _grounded_facts(question: str, retrieved: Sequence[dict[str, Any]]) -> list[
     return seen
 
 
+_DOMAIN_TERMS = (
+    "image", "dataset", "corpus", "coco", "annotation", "box", "boxes", "mask",
+    "split", "train", "training", "val", "validation", "epoch", "loss", "map",
+    "ap@", "precision", "recall", "f1", "learning rate", "licence", "license",
+    "resolution", "tiny", "overlap", "aspect", "duplicate", "render", "plot",
+    "retrieval", "class", "board", "circuit", "sam", "dino", "label", "score",
+    "parameter", "checkpoint", "augment", "quality",
+)
+
+_OFF_DOMAIN_TERMS = (
+    "dog", "cat", "bird", "person", "people", "car", "food", "weather",
+    "celebrity", "movie", "stock price", "football", "recipe",
+)
+
+
+def _out_of_scope_answer(question: str) -> str | None:
+    """Return a refusal for questions this corpus cannot answer, else None.
+
+    Without this the deterministic router happily answers any question with the
+    nearest chunk, which is how "mAP on the test split" used to be answered with
+    train-split statistics.
+    """
+    lowered = question.lower()
+    if re.search(r"\btest\b", lowered) and re.search(r"\b(split|set)\b", lowered):
+        return (
+            "There is no test split in this pipeline: the COCO corpus is divided "
+            "into train and val only, and both are described in the dataset docs."
+        )
+    has_off_domain = any(
+        re.search(rf"\b{re.escape(term)}", lowered) for term in _OFF_DOMAIN_TERMS
+    )
+    if has_off_domain:
+        return "Not in the dataset."
+    if not any(term in lowered for term in _DOMAIN_TERMS):
+        return "Not in the dataset."
+    return None
+
+
 def _offline_answer(
     question: str,
     retrieved: Sequence[dict[str, Any]],
 ) -> dict[str, Any]:
+    refusal = _out_of_scope_answer(question)
+    if refusal is not None:
+        return {
+            "answer": refusal,
+            "tool_calls": [],
+            "retrieved": list(retrieved),
+            "mode": "offline-fallback",
+            "mode_type": "offline",
+            "question": question,
+        }
     tool_log: list[dict[str, Any]] = []
     for name, args in _route_offline(question):
         result = call_tool(name, args)

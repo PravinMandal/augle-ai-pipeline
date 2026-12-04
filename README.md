@@ -147,7 +147,7 @@ pip install -r requirements.txt
 python -m playwright install chromium      # Phase 1 scraper browser
 
 # 2. Rebuild the whole pipeline (~75 min on 12 CPU threads, no GPU)
-make scrape          # Playwright -> 220 high-res images + licence manifest
+make scrape          # Playwright -> 219 high-res images + licence manifest
 make annotate        # Grounding DINO + SAM -> COCO JSON + schema validation
 make train           # CircuitNet, 60 epochs -> runs/circuitnet/
 make figures         # README figures
@@ -333,7 +333,7 @@ Order is fixed. A sample is reproducible from `(seed, epoch, index)`: training a
 |---:|---|---|---|---|
 | 1 | Random horizontal flip | `p = 0.5` | image, mask, boxes | Boxes mirrored about the image centre. |
 | 2 | Random affine | angle `U(-10, 10)°`, scale `U(0.85, 1.15)`, shear `U(-5, 5)°`, translate `U(-0.05, 0.05) × size` | image, mask, boxes | One 2×3 matrix; boxes transformed by their four corners, then re-squared. |
-| 2b | Random resized crop | area `U(0.55, 1.0)`, aspect `U(0.75, 1.33)` | image, mask, boxes | Crop window restores the source resolution; boxes keep ≥35% of their area and their centre must stay inside the crop. This is the main regulariser on a 186-image training set (it cut validation loss at epoch 8 from 7.0 to 6.3). |
+| 2b | Random resized crop | area `U(0.55, 1.0)`, aspect `U(0.75, 1.33)` | image, mask, boxes | Crop window restores the source resolution; boxes keep ≥35% of their area and their centre must stay inside the crop. This is the main regulariser on a 185-image training set (it cut validation loss at epoch 8 from 7.0 to 6.3). |
 | 3 | Colour jitter | brightness, contrast, saturation, hue (HSV) | image only | Applied while the image is still a BGR float array. |
 | 4 | Gaussian blur / noise | each `p = 0.15` | image only | Optional; skipped when the sampled probability misses. |
 | 5 | Letterbox | target `img_size = 384`, pad value 114 | image, boxes | Aspect-preserving resize plus symmetric pad; returns `(image, scale, (pad_x, pad_y))`. |
@@ -361,7 +361,7 @@ After the affine and letterbox, boxes are clipped to the valid image region and 
 | Seed | 42 |
 | Checkpoints | `best.pt`, `last.pt` (model + optimiser + epoch + config + best val) |
 | Logging | TensorBoard scalars per step/epoch and a 20-image augmented GT grid each epoch |
-| Hardware target | 12-core CPU, no GPU; measured 22 min for 60 epochs |
+| Hardware target | 12-core CPU, no GPU; measured 22–32 min for 60 epochs depending on load |
 
 The public API and CLI flags are fixed by `SPEC.md` section 4. The training loop is manual (`zero_grad → forward → loss → backward → clip → step`); there is no Lightning or HF Trainer.
 
@@ -373,7 +373,7 @@ The public API and CLI flags are fixed by `SPEC.md` section 4. The training loop
 - **AP.** Per class, precision/recall are computed over the ranked predictions and integrated with **101-point interpolation** (the COCO convention: 101 recall thresholds from 0.00 to 1.00). `mAP@0.5` is the mean over classes; with one class it equals the class AP.
 - **Precision / recall / F1.** Reported at the operating point chosen by the evaluator (default score threshold 0.05 for decoding, top-k 100), and also stored for the best validation epoch.
 - **Test time.** `test_time_ms_per_image` is measured over the validation loader after warm-up, excluding checkpoint I/O.
-- **What is not claimed.** Every number in this README is copied from the committed artefacts (`metrics.json`, `audit/manifest.json`, `demo/logs/`); nothing is estimated or borrowed from a paper. The pre-NMS validation figure (0.216) and the post-NMS figure (0.325) are both reported so the effect of the decoder is visible.
+- **What is not claimed.** Every number in this README is copied from the committed artefacts (`metrics.json`, `multi_iou.json`, `audit/manifest.json`, `demo/logs/`); nothing is estimated or borrowed from a paper. The decoder includes greedy NMS, so the reported mAP already reflects it.
 
 ---
 
@@ -438,7 +438,7 @@ All five are real Python functions. `call_tool` returns a JSON-serialisable dict
 | `check_annotation_quality` | `split="train", iou_threshold=0.7, min_area=64, max_aspect=6.0` | COCO files live | Overlapping/duplicate pairs, tiny boxes, extreme-aspect boxes, ids and counts. |
 | `plot_training_curve` | `metric="val_loss", smooth=1` | `history.csv` | Saves `audit/plots/<metric>.png`; returns path, best epoch, min/max/final and train–validation gap. Matplotlib `Agg`. |
 | `render_annotations` | `image_id, split="train"` | COCO + raw image | Decodes RLE, draws mask overlay + box + score, saves `audit/renders/image_<id>.png`; returns absolute path and box list. |
-| `retrieval_eval` | `k=5` | The packaged 12-question set | `hit@k`, MRR and per-question ranks. |
+| `retrieval_eval` | `k=5` | The packaged 12-question set (CLI `eval`; not offered to the chat model, which used to prefer it over answering) | `hit@k`, MRR and per-question ranks. |
 
 `query_coco_stats` and `check_annotation_quality` read the COCO JSON on every call; they never answer from the vector index.
 
@@ -460,80 +460,67 @@ All five are real Python functions. `call_tool` returns a JSON-serialisable dict
 3. extracts exact figures from retrieved chunks for config and final metrics (batch size, LR, weight decay, best epoch, mAP/P/R/F1, resolution, box count, licences),
 4. composes an answer that names each tool call and quotes the retrieved evidence.
 
-The fallback never computes a number that is not present in a tool result or a retrieved chunk.
+The fallback never computes a number that is not present in a tool result or a retrieved chunk, and questions the corpus cannot answer (`how many dogs`, `mAP on the test split`) are refused before routing.
 
 ---
 
 ## Tool-calling transcript
 
-Real runs against the real corpus (218 images / 411 boxes) with the local
+Real runs against the real corpus (217 images / 410 boxes) with the local
 `qwen2.5:3b-instruct`. Loader progress and the Hugging Face warning are trimmed;
 tool lines, answers and sources are verbatim from `demo/logs/05_audit_questions.log`.
 
 **Scenario 1 — live statistics over the COCO JSON (`query_coco_stats`).**
 
 ```text
-$ python llm_auditor.py ask "Use query_coco_stats on the train split to report image count, annotation count, and mean box area." --verbose
+$ python llm_auditor.py ask "How many images and boxes are in the training split, and what is the median box area fraction?" --verbose
 
 [retrieve] 6 chunks
-[tool] query_coco_stats({"split": "train"}) -> 186 images, 351 annotations, boxes/image mean 1.89
-- Image count: 186
-- Annotation count: 351
-- Mean box area (px^2): 792047.923
-
-Tool calls:
-  - query_coco_stats({"split": "train"}) -> 186 images, 351 annotations, boxes/image mean 1.89
+[tool] query_coco_stats({"split": "train", "group_by": "image"}) -> 185 images, 350 annotations, boxes/image mean 1.89
+In the training split, there are 185 images and 350 boxes. The median box area fraction in the training split is 0.259.
 [mode: llm]
 ```
 
 **Scenario 2 — recomputing annotation quality from the boxes (`check_annotation_quality`).**
 
 ```text
-$ python llm_auditor.py ask "Check the training split for duplicate, tiny and extreme-aspect boxes and list the annotation ids." --verbose
+$ python llm_auditor.py ask "Are there duplicate or overlapping boxes in the train split? What is the smallest box area?" --verbose
 
 [retrieve] 6 chunks
-[tool] check_annotation_quality({"iou_threshold": 0.7, "max_aspect": 6, "min_area": 64, "split": "train"})
-       -> 0 overlapping pairs, 0 tiny boxes, 18 extreme-aspect boxes
-The training split contains the following duplicate, tiny and extreme aspect ratio boxes:
-- Duplicate Boxes: None
-- Tiny Boxes: None
-- Extreme Aspect Ratio Boxes:
-These boxes have an aspect ratio greater than 6.0.
+[tool] check_annotation_quality({"split": "train"}) -> 0 overlapping pairs, 0 tiny boxes, 21 extreme-aspect boxes
+There are no duplicate or overlapping boxes in the train split. The smallest box area is 27200.0 px^2.
 [mode: llm]
 ```
 
-That tool result is a genuine finding: 18 of the 351 training boxes are thinner
-than 1:6, which is exactly the kind of auto-label artefact the auditor is meant
-to surface (8.6% of the training labels).
+That second number is a genuine finding: 21 of the 350 training boxes are thinner
+than 1:6 (6.0%), exactly the kind of auto-label artefact the auditor is meant to
+surface; the tool also reports mask fragmentation and class balance.
 
 **Scenario 3 — reading the training log and rendering a plot (`plot_training_curve`).**
 
 ```text
-$ python llm_auditor.py ask "Plot the validation loss curve, then tell me the best epoch and the train/validation gap." --verbose
+$ python llm_auditor.py ask "Show the validation loss curve over the last 20 epochs." --verbose
 
 [retrieve] 6 chunks
 [tool] plot_training_curve({"metric": "val_loss", "smooth": 1})
-       -> best epoch 54, val_loss min=5.801873 max=12.742161, overfit gap=0.97094,
+       -> best epoch 49, val_loss min=5.365929 max=18.83769, overfit gap=0.785561,
           plot=.../audit/plots/val_loss.png
-The plot of the validation loss curve is generated. The best epoch is 54 with a validation loss of 5.802.
-The training loss at this epoch is 4.721, and the validation loss is 5.834. The overfitting gap is 0.97094.
-This suggests that the model is slightly overfitting, as the validation loss is higher than the training loss.
+The best epoch is 49 with a validation loss of 5.365929. The overfitting gap is 0.785561.
 [mode: llm]
 ```
 
 **Scenario 4 — decoding an RLE mask and drawing it (`render_annotations`).**
 
 ```text
-$ python llm_auditor.py ask "Use render_annotations to render image 37 and describe its boxes." --verbose
+$ python llm_auditor.py ask "Render image 37 and report its resolution and how many boxes it has." --verbose
 
 [retrieve] 6 chunks
 [tool] render_annotations({"image_id": 37, "split": "val"})
        -> rendered 3 boxes to .../audit/renders/image_37.png
-The image 37 has been rendered with its boxes. Here are the details of the boxes:
-- Box 1: Annotation ID 65, with coordinates [18.0, 45.0, 761.0, 1534.0] and a score of 0.4827.
-- Box 2: Annotation ID 66, with coordinates [112.0, 739.0, 372.0, 521.0] and a score of 0.4185.
-- Box 3: Annotation ID 67, with coordinates [453.0, 936.0, 147.0, 223.0] and a score of 0.3001.
-The rendered image is saved at the path: .../audit/renders/image_37.png. The image resolution is 1146 x 1629 px.
+The rendered image 37 from the validation split has a resolution of 2048 x 1481 pixels. It contains 3 boxes:
+- Box 1: Annotation ID 67, bounding box [440.0, 139.0, 1128.0, 804.0], score 0.5451.
+- Box 2: Annotation ID 68, bounding box [552.0, 377.0, 376.0, 185.0], score 0.3756.
+- Box 3: Annotation ID 69, bounding box [1088.0, 377.0, 384.0, 185.0], score 0.336.
 [mode: llm]
 ```
 
@@ -544,10 +531,9 @@ so the CLI degrades gracefully on a machine without Ollama:
 $ python llm_auditor.py ask "What batch size and learning rate were used, and which epoch was best?" --offline
 
 Offline fallback: no local LLM was available, so this deterministic router used the vector index and live tools directly. Every number below comes from those results.
-Answer: batch size 8; learning rate 0.003; best epoch 54.
+Answer: batch size 8; learning rate 0.003; best epoch 49.
 Retrieved evidence:
-- [best_epoch#best_epoch] # Best epoch and overfitting narrative  The best epoch is 54 with validation loss 5.802. ...
-- [training_config#training_config] ... - batch_size: 8 ... - lr: 0.003 ...
+- [best_epoch#best_epoch] # Best epoch and overfitting narrative  The best epoch is 49 with validation loss 5.366. ...
 [mode: offline-fallback] deterministic router; no LLM was used.
 ```
 
@@ -571,12 +557,12 @@ Retrieved evidence:
 
 | Stage | Target / measurement |
 |---|---|
-| Phase 1, 220 images | Measured **14.6 min** scrape + **~50 min** annotate on 4 threads |
-| Phase 2, 60 epochs | Measured **~22 min** (21 s / epoch, 186 train images, 384 px) |
+| Phase 1, 219 images | Measured **~15 min** scrape + **~50 min** annotate on 4 threads |
+| Phase 2, 60 epochs | Measured **22–32 min** (21–32 s / epoch, 185 train images, 384 px) |
 | Phase 3, fixture index | Measured **0.6 s** for 23 chunks after the MiniLM weights were cached |
-| Phase 3, real index | Measured **5.8 s** for 266 chunks / 252 documents (56 s including model load) |
+| Phase 3, real index | Measured **6.3 s** for 265 chunks / 251 documents (~60 s including model load) |
 
-Real-corpus retrieval quality: **hit@5 = 1.000, MRR = 0.9583** on the 12-question
+Real-corpus retrieval quality: **hit@5 = 1.000, MRR = 0.9167** on the 12-question
 labelled set. The fixture numbers in `tests/test_auditor.py` (hit@5 = 1.000,
 MRR = 0.9028) are kept as a regression check, not as a benchmark.
 
@@ -636,57 +622,63 @@ The repository also ships an end-to-end acceptance check that reads the real art
 ## End-to-end demo run
 
 One clean run of the whole pipeline, from an empty `data/` directory to a
-grounded answer. Every block below is copied from the real run logs in
-`demo/logs/` (the wrapper is `scripts/demo.sh`, which tees each phase).
+grounded answer. Every block below is copied from the committed logs in
+`demo/logs/` (the wrapper is `scripts/demo.sh`, which tees each phase). The
+scrape block shows the resumable re-run: the initial download is not repeated
+here because it would re-hit Wikimedia Commons for 219 files.
 
 ```text
-$ python collect_and_annotate.py scrape --max-images 220
-00:04:10 INFO  augle: Scraped 220/220 (100.0%); 5 rejected; 14.6 min elapsed
-00:04:10 INFO  augle: Scrape finished: 220 images on disk (199 new, 5 rejected) in 14.6 min
-00:04:10 INFO  augle: Done: 220 images available
+$ python collect_and_annotate.py scrape --max-images 219
+14:13:33 INFO    augle: Starting scrape: 219 images already present, target 219
+14:13:33 INFO    augle: Target already satisfied; nothing to do
+14:13:33 INFO    augle: Done: 219 images available
 ```
 
 ```text
 $ python collect_and_annotate.py annotate --validate
-02:24:15 INFO  augle: Annotation: 220 images total, 220 cached, 0 to process
-02:24:15 INFO  augle: Raw annotations: 220 images processed, 218 with boxes (412 boxes), 2 with none, 0 unusable masks dropped
-02:24:15 INFO  augle: Wrote COCO: all=218 imgs/411 boxes, train=186/351, val=32/60
-02:24:28 INFO  augle: VALIDATION SUMMARY
-02:24:28 INFO  augle: split    images    boxes  box/img  med area fr  licenses
-02:24:28 INFO  augle: all         218      411     1.89       0.2568  CC BY-SA 4.0:101, CC BY 2.0:37, ...
-02:24:28 INFO  augle: train       186      351     1.89       0.2622  CC BY-SA 4.0:89, CC BY 2.0:31, ...
-02:24:28 INFO  augle: val          32       60     1.88       0.2543  CC BY-SA 4.0:12, CC BY-SA 3.0:7, ...
-02:24:28 INFO  augle: Validation passed
-02:24:28 INFO  augle: Done: 218 images annotated
+14:14:30 INFO    augle: Annotation: 219 images total, 219 cached, 0 to process
+14:14:30 INFO    augle: Raw annotations: 219 images processed, 217 with boxes (411 boxes), 2 with none, 0 unusable masks dropped
+14:14:30 INFO    augle: Wrote COCO: all=217 imgs/410 boxes, train=185/350, val=32/60
+14:14:52 INFO    augle: VALIDATION SUMMARY
+14:14:52 INFO    augle: all         217      410     1.89       0.2563  CC BY-SA 4.0:101, CC BY 2.0:37, CC BY-SA 3.0:28, ...
+14:14:52 INFO    augle: train       185      350     1.89       0.2595  CC BY-SA 4.0:84, CC BY 2.0:34, CC BY-SA 3.0:23, ...
+14:14:52 INFO    augle: val          32       60     1.88       0.2542  CC BY-SA 4.0:17, CC BY-SA 3.0:5, CC BY 2.0:3, ...
+14:14:52 INFO    augle: Validation passed
+14:14:52 INFO    augle: Done: 217 images annotated
 ```
+
+One annotation was dropped inside the writer: image 127 received two identical
+boxes, and the `IoU > 0.90` dedupe removes the duplicate on every rebuild (the
+log line is emitted whenever the dedupe fires).
 
 ```text
 $ python train.py --epochs 60 --img-size 384 --batch-size 8 --out runs/circuitnet
-[data] train=186 val=32 img_size=384 batch=8 workers=4
+[data] train=185 val=32 img_size=384 batch=8 workers=4
 [model] CircuitNet params=4,467,717 device=cpu
-epoch   1/60 | train  15.0480 val  12.7422 | lr 3.00e-03 | mAP@0.5 0.0033 P 0.025 R 0.033 F1 0.029 |   19.7s | no_improve 0/15
+epoch   1/60 | train  15.1003 val  17.4081 | lr 3.00e-03 | mAP@0.5 0.0004 P 0.004 R 0.100 F1 0.007 |   60.9s | no_improve 0/15
 ...
-epoch  54/60 | train   4.8309 val   5.8019 | lr 1.88e-04 | mAP@0.5 0.2159 P 0.361 R 0.367 F1 0.364 |   21.8s | no_improve 0/15
-[done] best_epoch=54 epochs_run=60 stopped_early=False best_val_loss=5.8019 mAP@0.5=0.2159 inference=25.18 ms/img
+epoch  60/60 | train   4.6725 val   5.4663 | lr 9.38e-05 | mAP@0.5 0.3704 P 0.750 R 0.350 F1 0.477 |   34.7s | no_improve 11/15
+[done] best_epoch=49 epochs_run=60 stopped_early=False best_val_loss=5.3659 mAP@0.5=0.3753 inference=45.03 ms/img
 
 $ python scripts/evaluate.py --run-dir runs/circuitnet     # greedy NMS + PR curve
-{"AP@0.5": 0.3254, "precision": 0.7333, "recall": 0.3667, "f1": 0.4889, ...}
-updated runs/circuitnet/metrics.json
+{"AP@0.5": 0.3753, "precision": 0.7241, "recall": 0.35, "f1": 0.4719, ...}
+
+$ python scripts/eval_multi_iou.py                       # localisation sweep
+AP@0.1=0.7479 AP@0.3=0.5378 AP@0.5=0.3753 AP@0.75=0.1379
+mean best IoU=0.4979 median=0.5317 | pred/GT area ratio mean=2.466 median=1.437
 ```
 
 ```text
 $ python llm_auditor.py build --rebuild
-{"num_documents": 252, "num_chunks": 266, "dim": 384, "embed_seconds": 5.77, ...}
+{"num_documents": 251, "num_chunks": 265, "dim": 384, "embed_seconds": 6.32, ...}
 
 $ python llm_auditor.py eval
-hit@5 = 1.0 | MRR = 0.9583 | n = 12
+hit@5 = 1.0 | MRR = 0.9167 | n = 12
 
-$ python llm_auditor.py ask "Use query_coco_stats on the train split to report image count, annotation count, and mean box area." --verbose
+$ python llm_auditor.py ask "How many images and boxes are in the training split, and what is the median box area fraction?" --verbose
 [retrieve] 6 chunks
-[tool] query_coco_stats({"split": "train"}) -> 186 images, 351 annotations, boxes/image mean 1.89
-- Image count: 186
-- Annotation count: 351
-- Mean box area (px^2): 792047.923
+[tool] query_coco_stats({"split": "train", "group_by": "image"}) -> 185 images, 350 annotations, boxes/image mean 1.89
+In the training split, there are 185 images and 350 boxes. The median box area fraction in the training split is 0.259.
 ```
 
 ```text
@@ -707,52 +699,48 @@ with no GPU.
 
 | Metric | Value |
 |---|---|
-| Images downloaded (Playwright, Wikimedia Commons) | **220** |
-| Images with ≥ 1 box after Grounding DINO + SAM | **218** (2 rejected, 0 empty) |
-| Annotations | **411** (1.89 boxes / image) |
+| Unique images downloaded (Playwright, Wikimedia Commons) | **219** (one byte-identical re-upload removed by content hash) |
+| Images with ≥ 1 box after Grounding DINO + SAM | **217** (2 contain no detectable board, 0 empty) |
+| Annotations | **410** (1.89 boxes / image; 411 raw → 1 duplicate dropped) |
 | Median box area fraction | 0.26 (p10 0.04, p90 0.65) |
-| Median image long side | 2 048 px (originals up to 3 840 px) |
-| Train split | 186 images / 351 boxes |
+| Image resolutions | 1 024–2 048 px long side, median 2 048 px (22.6 % are 1 024–2 047 px) |
+| Train split | 185 images / 350 boxes |
 | Val split | 32 images / 60 boxes |
 | Schema validation | **PASS**, 0 errors |
-| Licences | CC BY-SA 4.0 55, CC BY 2.0 21, CC BY-SA 3.0 21, CC BY 4.0 10, CC BY-SA 2.0 10, Public domain 8, CC0 5, CC BY 3.0 4, GFDL 1.2 1 |
+| Licences (217 images) | CC BY-SA 4.0 101, CC BY 2.0 37, CC BY-SA 3.0 28, CC BY 4.0 17, CC BY-SA 2.0 11, Public domain 8, CC0 6, CC BY 3.0 5, GFDL 1.2 2, FAL 2 |
 
-Wall-clock on 4 threads: **14.6 min** scrape, **~50 min** annotate (Grounding DINO
-+ SAM), including the 220-image corpus. Every image record carries its Commons
-title, author, licence and description URL.
+Wall-clock on 4 threads: **~15 min** scrape, **~50 min** annotate (Grounding DINO
++ SAM). Every image record carries its Commons title, author, licence and
+description URL.
 
 ### Phase 2 — detector
 
 | Metric | Value |
 |---|---|
 | Model | `CircuitNet`, 4 467 717 parameters, trained from scratch |
-| Epochs | 60 (best epoch 54, early stopping armed at patience 15, not triggered) |
-| Best val loss | 5.802 |
-| **mAP@0.5** | **0.325** |
-| Precision / recall / F1 @ best-F1 threshold | 0.733 / 0.367 / 0.489 |
-| AP @ IoU 0.10 / 0.30 / 0.50 / 0.75 | 0.779 / 0.554 / 0.325 / 0.072 |
-| Inference | 25.2 ms / image (384 px, batch 1, CPU) |
-| Training time | ~22 min (21 s / epoch) |
+| Epochs | 60 (best epoch 49, early stopping armed at patience 15, not triggered) |
+| Best val loss | 5.366 |
+| **mAP@0.5** | **0.375** |
+| Precision / recall / F1 @ best-F1 threshold | 0.724 / 0.350 / 0.472 |
+| AP @ IoU 0.10 / 0.30 / 0.50 / 0.75 | 0.748 / 0.538 / 0.375 / 0.138 |
+| Inference | 27.7 ms / image (384 px, batch 1, 4 CPU threads) |
+| Training time | 32 min (32 s / epoch; 22 min on an idle machine) |
 
-Reading the IoU sweep: the detector *finds* boards reliably (AP 0.78 at IoU 0.1,
-recall 0.55) but its boxes are loose — mean best IoU is 0.475 and the median
-predicted/GT size ratio is 1.14. That is the expected ceiling for a 4.5 M-parameter
-from-scratch model trained on 186 images whose labels are themselves machine-generated.
-A stage-2 fine-tune with `wh_weight=0.5` (20 epochs at 5e-4) was tried as an
-ablation; it reached 0.319 under the same NMS and was discarded in favour of the
-stage-1 checkpoint.
+Reading the IoU sweep: the detector *finds* boards reliably but its boxes are
+loose, which is the expected ceiling for a 4.5 M-parameter from-scratch model
+trained on 185 images whose labels are themselves machine-generated.
 
 ### Phase 3 — auditor
 
 | Metric | Value |
 |---|---|
-| Documents / chunks indexed | 252 / 266 |
+| Documents / chunks indexed | 251 / 265 |
 | Chunk size / overlap | 800 / 120 characters, recursive splitter |
 | Embedding model | `all-MiniLM-L6-v2` (384-d), FAISS `IndexFlatIP` |
-| Retrieval hit@5 / MRR (12 labelled questions) | **1.000 / 0.958** |
-| Custom tools | 5 (`query_coco_stats`, `check_annotation_quality`, `plot_training_curve`, `render_annotations`, `retrieval_eval`) |
+| Retrieval hit@5 / MRR (12 labelled questions) | **1.000 / 0.917** |
+| Custom tools | 4 offered to the model (`query_coco_stats`, `check_annotation_quality`, `plot_training_curve`, `render_annotations`) + a `retrieval_eval` CLI |
 | Tool-call scenarios demonstrated | 4 (live counts, quality recomputation, metric plotting, mask rendering) |
-| Audit finding | 18 / 351 training boxes (5.1 %) have aspect ratio > 6 |
+| Audit finding | 21 / 350 training boxes (6.0 %) have aspect ratio > 6 |
 
 Figures: `scripts/figures/dataset_samples.png` (boxes + SAM masks),
 `scripts/figures/dataset_stats.png`, `scripts/figures/augmentations.png`,
@@ -790,7 +778,7 @@ Figures: `scripts/figures/dataset_samples.png` (boxes + SAM masks),
 | CLI: `build`, `ask`, `chat`, `eval`, `tools` | `llm_auditor.py` (`main`) | `python llm_auditor.py --help` |
 | Strict grounded system prompt | `llm_auditor.py` (`SYSTEM_PROMPT`) | inspect the constant / run a question |
 | Tests (4 suites) | `tests/test_coco.py`, `tests/test_dataset.py`, `tests/test_train.py`, `tests/test_auditor.py` | `.venv/bin/python tests/test_coco.py` (repeat for each) |
-| 220-image corpus + COCO + licence manifest | `data/` | `du -sh data/raw/images`; `wc -l data/annotations/scrape_manifest.jsonl` |
+| 219-image corpus + COCO + licence manifest | `data/` | `du -sh data/raw/images`; `wc -l data/annotations/scrape_manifest.jsonl` |
 | Trained weights for inspection | `runs/circuitnet/best_weights.pt` | `python scripts/evaluate.py --run-dir runs/circuitnet --checkpoint runs/circuitnet/best_weights.pt` |
 | Figures | `scripts/figures/*.png` | `python scripts/figures.py` |
 | Lint | `ruff.toml` | `.venv/bin/ruff check .` |
@@ -801,9 +789,9 @@ Figures: `scripts/figures/dataset_samples.png` (boxes + SAM masks),
 ---
 
 **Status.** All three phases are implemented, run end-to-end on the real corpus,
-and verified: 220 images scraped, 218 annotated (411 boxes, validation PASS),
-`CircuitNet` trained for 60 epochs (mAP@0.5 = 0.325, P/R/F1 = 0.73/0.37/0.49),
-and the auditor indexed 252 documents / 266 chunks with hit@5 = 1.000,
-MRR = 0.958. `scripts/verify_deliverables.py` passes 51/51 acceptance checks.
+and verified: 219 images scraped, 217 annotated (410 boxes, validation PASS),
+`CircuitNet` trained for 60 epochs (mAP@0.5 = 0.375, P/R/F1 = 0.72/0.35/0.47),
+and the auditor indexed 251 documents / 265 chunks with hit@5 = 1.000,
+MRR = 0.917. `scripts/verify_deliverables.py` passes 51/51 acceptance checks.
 Fixtures used by the unit tests are synthetic and labelled as such; every number
 in the Results section comes from the real corpus.

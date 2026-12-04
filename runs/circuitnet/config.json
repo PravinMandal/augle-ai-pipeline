@@ -10,5 +10,7 @@
   "patience": 15,
   "seed": 42,
   "log_every": 10,
-  "no_tensorboard": false
+  "no_tensorboard": false,
+  "wh_weight": 0.1,
+  "resume": null
 }

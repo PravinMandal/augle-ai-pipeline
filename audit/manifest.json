@@ -1,16 +1,16 @@
 {
   "backend": "sentence-transformers",
-  "built_at": "2026-12-02T20:35:04+00:00",
+  "built_at": "2026-12-04T09:50:52+00:00",
   "chunk_overlap": 120,
   "chunk_size": 800,
   "corpus_hashes": {
-    "data/annotations/instances_all.json": "a373cebb718ee315425728829a4c3bd46bb8b9946fb3729ba5a43737268f56ad",
-    "data/annotations/instances_train.json": "1cfa8f43e56c8fdcc75dfed27e2878dee77908e151dde6f95e7338ca0870a01c",
-    "data/annotations/instances_val.json": "84826268c81aafb717fd3bdc37fb6006d45f8929d88adb2103a78ffc2b72b268",
-    "data/annotations/scrape_manifest.jsonl": "cbdcb6fa9e6033ab9d9b524803d5e5a1f82f5b18d6f068d3c17f303934b86ef7",
-    "runs/circuitnet/config.json": "0b4a0863b03803df616e169753dc28bfc8907ae1e2e09e80e836e5dae07cce6b",
-    "runs/circuitnet/history.csv": "0de25d81d546b7f457a049e853bbeb208ffa9cbed92b3f2ae170a62d6e13571b",
-    "runs/circuitnet/metrics.json": "48b9734ffe021d46f4e7d26f28fcde7ccdc0cffb1855f2caa53c3960aa8ee6ef"
+    "data/annotations/instances_all.json": "8f21e1563109704eaaf72ce08eb84172df6937432ea22167119ccfae4471736d",
+    "data/annotations/instances_train.json": "4363e516eda0ea54771f04db27b8277bc81d0c7f5b7d500663406fd2b2aafef3",
+    "data/annotations/instances_val.json": "d9dd52151289e71f63d0b99e7f0b019dc1b28a9836ec4b243feb681624002bf9",
+    "data/annotations/scrape_manifest.jsonl": "0f6ef6902eca5f010093f7a7a5a7e881a653c2bbfe74b25b078cddf5ff19717c",
+    "runs/circuitnet/config.json": "22440894b002868902a59e4b0e570c28027edb7a34798952e348554842f2a02f",
+    "runs/circuitnet/history.csv": "a45d4f09313f610842a3ef4934ab5e4f3ab9aa701229f5b787270000aa210d8f",
+    "runs/circuitnet/metrics.json": "c8bac907ef47423f933012514a4823744254b2ef39636bccc3642362bf57674e"
   },
   "dim": 384,
   "files": {
@@ -19,6 +19,6 @@
     "index": "index.faiss"
   },
   "model": "sentence-transformers/all-MiniLM-L6-v2",
-  "num_chunks": 266,
-  "num_documents": 252
+  "num_chunks": 265,
+  "num_documents": 251
 }

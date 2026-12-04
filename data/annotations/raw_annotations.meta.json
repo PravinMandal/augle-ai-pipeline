@@ -1,0 +1,9 @@
+{
+  "annotator": "IDEA-Research/grounding-dino-tiny + facebook/sam-vit-base",
+  "prompt": "circuit board. motherboard. printed circuit board.",
+  "box_threshold": 0.3,
+  "text_threshold": 0.25,
+  "use_sam": true,
+  "nms_iou": 0.6,
+  "max_boxes": 12
+}
