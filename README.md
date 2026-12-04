@@ -712,6 +712,9 @@ with no GPU.
 | Schema validation | **PASS**, 0 errors |
 | Licences (217 images) | CC BY-SA 4.0 101, CC BY 2.0 37, CC BY-SA 3.0 28, CC BY 4.0 17, CC BY-SA 2.0 11, Public domain 8, CC0 6, CC BY 3.0 5, GFDL 1.2 2, FAL 2 |
 
+The byte-identical duplicate is removed at manifest load by content hash; the
+regression test is `tests/test_coco.py::test_manifest_dedupes_identical_files`.
+
 Wall-clock on 4 threads: **~15 min** scrape, **~50 min** annotate (Grounding DINO
 + SAM). Every image record carries its Commons title, author, licence and
 description URL.
