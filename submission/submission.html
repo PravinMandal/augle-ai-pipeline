@@ -49,7 +49,7 @@
   <tr><td>Images</td><td>219 unique images scraped with Playwright, 1 024–2 048 px (median 2 048); 217 received at least one box</td></tr>
   <tr><td>Annotations</td><td>410 boxes with SAM masks, COCO-validated, 1.89 boxes per image</td></tr>
   <tr><td>Model</td><td>CircuitNet, 4,467,717 parameters, trained from scratch on CPU in 32 minutes</td></tr>
-  <tr><td>Detection quality</td><td>mAP@0.5 = 0.375 (precision 0.724, recall 0.350, F1 0.472)</td></tr>
+  <tr><td>Detection quality</td><td>mAP@0.5 = 0.402 (precision 0.793, recall 0.383, F1 0.517)</td></tr>
   <tr><td>Retrieval</td><td>hit@5 = 1.000, MRR = 0.917 over 12 labelled questions</td></tr>
   <tr><td>Verification</td><td>51/51 acceptance checks pass; 4 test suites pass; ruff clean</td></tr>
 </table>
@@ -111,12 +111,12 @@
 
 <figure>
   <img src="assets/training_curves.jpg" alt="Training curves">
-  <figcaption>Loss, validation mAP@0.5 and the ReduceLROnPlateau steps (60 epochs, 32 s per epoch).</figcaption>
+  <figcaption>Loss, validation mAP@0.5 (raw per-epoch values, before box calibration) and the ReduceLROnPlateau steps (60 epochs, 32 s per epoch).</figcaption>
 </figure>
 
 <figure>
   <img src="assets/val_pr_curve.jpg" alt="Precision-recall curve">
-  <figcaption>Validation PR at IoU 0.5 with greedy box NMS in the decoder (AP 0.375).</figcaption>
+  <figcaption>Validation PR at IoU 0.5 with greedy box NMS and the train-fitted box calibration (AP 0.402).</figcaption>
 </figure>
 
 <h2>Phase 3 — the audit agent</h2>
@@ -152,14 +152,20 @@ The best epoch is 49 with a validation loss of 5.365929. The overfitting gap is 
   <tr><td>Images scraped / annotated</td><td>219 / 217</td><td>Annotations</td><td>410 (1.89 per image)</td></tr>
   <tr><td>Train / val images</td><td>185 / 32</td><td>Train / val boxes</td><td>350 / 60</td></tr>
   <tr><td>Model parameters</td><td>4,467,717</td><td>Training time</td><td>32 min, 32 s per epoch (CPU)</td></tr>
-  <tr><td>Validation mAP@0.5</td><td>0.375</td><td>Precision / recall / F1</td><td>0.724 / 0.350 / 0.472</td></tr>
-  <tr><td>AP at IoU 0.10 / 0.30 / 0.75</td><td>0.748 / 0.538 / 0.138</td><td>Inference</td><td>29.5 ms per image (batch 1, forward + decode)</td></tr>
+  <tr><td>Validation mAP@0.5</td><td>0.402</td><td>Precision / recall / F1</td><td>0.793 / 0.383 / 0.517</td></tr>
+  <tr><td>AP at IoU 0.10 / 0.30 / 0.75</td><td>0.757 / 0.545 / 0.148</td><td>Inference</td><td>29.5 ms per image (batch 1, forward + decode)</td></tr>
   <tr><td>RAG documents / chunks</td><td>251 / 265</td><td>Retrieval hit@5 / MRR</td><td>1.000 / 0.917</td></tr>
   <tr><td>Acceptance checks</td><td>51/51 pass</td><td>Tests</td><td>4 suites pass</td></tr>
 </table>
 
 <p>
-  <b>Limitation.</b> The detector finds boards (AP 0.748 at IoU 0.1, recall 0.35 at the best-F1 point) but its boxes are loose: mean best IoU 0.498 and median predicted/GT size ratio 1.44, so AP falls to 0.138 at IoU 0.75. The bottleneck is the width/height regression, not the heatmap; the next step is IoU-aware or log-space size regression, plus more labelled data. The masks are also coarse (SAM at 256² upsampled), which is why training uses boxes.
+  <b>Box calibration.</b> Predicted boxes are scaled around their centre by width ×0.95 and
+  height ×0.80, factors fitted on the training split and applied after NMS. It lifts AP@0.5
+  from 0.375 to 0.402 and F1 from 0.472 to 0.517; mean best IoU stays at 0.496, so it is a
+  calibration of the size bias, not a better regressor.
+</p>
+<p>
+  <b>Limitation.</b> The detector finds boards (AP 0.757 at IoU 0.1, recall 0.383 at the best-F1 point) but its boxes are loose: mean best IoU 0.496 and median predicted/GT area ratio 1.27, so AP falls to 0.148 at IoU 0.75. The bottleneck is the width/height regression, not the heatmap; the next step is IoU-aware or log-space size regression, plus more labelled data. The masks are also coarse (SAM at 256² upsampled), which is why training uses boxes.
 </p>
 
 <h2>Reproduce</h2>

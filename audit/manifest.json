@@ -1,6 +1,6 @@
 {
   "backend": "sentence-transformers",
-  "built_at": "2026-12-04T09:50:52+00:00",
+  "built_at": "2026-12-05T08:21:18+00:00",
   "chunk_overlap": 120,
   "chunk_size": 800,
   "corpus_hashes": {
@@ -10,7 +10,7 @@
     "data/annotations/scrape_manifest.jsonl": "0f6ef6902eca5f010093f7a7a5a7e881a653c2bbfe74b25b078cddf5ff19717c",
     "runs/circuitnet/config.json": "22440894b002868902a59e4b0e570c28027edb7a34798952e348554842f2a02f",
     "runs/circuitnet/history.csv": "a45d4f09313f610842a3ef4934ab5e4f3ab9aa701229f5b787270000aa210d8f",
-    "runs/circuitnet/metrics.json": "c8bac907ef47423f933012514a4823744254b2ef39636bccc3642362bf57674e"
+    "runs/circuitnet/metrics.json": "2ddb5d19caa461649ee7096945237492993d49e008e6539ea51599b124783005"
   },
   "dim": 384,
   "files": {

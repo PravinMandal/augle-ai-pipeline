@@ -369,7 +369,8 @@ The public API and CLI flags are fixed by `SPEC.md` section 4. The training loop
 
 ## Evaluation protocol
 
-- **Matching.** Predictions are decoded to `(x1, y1, x2, y2, score)` — 3×3 peak test, top-k 100, then greedy NMS at IoU 0.5 — sorted by score, and greedily matched to ground truth at **IoU 0.5**. A ground-truth box is used at most once.
+- **Matching.** Predictions are decoded to `(x1, y1, x2, y2, score)` — 3×3 peak test, top-k 100, then greedy NMS at IoU 0.5, then a train-fitted box-size calibration — sorted by score, and greedily matched to ground truth at **IoU 0.5**. A ground-truth box is used at most once.
+- **Calibration.** The raw height regression is systematically too large: predicted boxes are scaled around their centre by width ×0.95 and height ×0.80. The factors were fitted on the training split, applied after NMS, and never tuned on validation. Raw-box AP@0.5 is 0.375; calibrated AP@0.5 is 0.402.
 - **AP.** Per class, precision/recall are computed over the ranked predictions and integrated with **101-point interpolation** (the COCO convention: 101 recall thresholds from 0.00 to 1.00). `mAP@0.5` is the mean over classes; with one class it equals the class AP.
 - **Precision / recall / F1.** Reported at the operating point chosen by the evaluator (default score threshold 0.05 for decoding, top-k 100), and also stored for the best validation epoch.
 - **Test time.** `test_time_ms_per_image` is measured over the validation loader after warm-up, excluding checkpoint I/O.
@@ -603,10 +604,11 @@ The repository also ships an end-to-end acceptance check that reads the real art
 
 - One class only. The evaluator and the detector are built for `circuit_board`, not component-level detection (resistors, ICs, connectors).
 - Automatic labels inherit Grounding DINO/SAM errors: missed small boards, merged neighbouring boxes and occasional false positives. The quality report quantifies some of this but does not fix it.
-- **Boxes are loose, not missed.** Mean best IoU on the validation set is 0.498 and the median
-  predicted/GT size ratio is 1.44, so AP falls from 0.748 at IoU 0.1 to 0.138 at IoU 0.75.
-  The heatmap finds the boards; the width/height regression is what needs work (IoU-aware or
-  log-space regression instead of plain L1 on cells).
+- **Boxes are loose, not missed.** Mean best IoU on the validation set is 0.496 and the median
+  predicted/GT area ratio is 1.27, so AP falls from 0.757 at IoU 0.1 to 0.148 at IoU 0.75.
+  The calibration above raises AP@0.5 from 0.375 to 0.402 and F1 from 0.472 to 0.517, but it
+  barely changes mean IoU: the heatmap finds the boards, while the width/height regression is
+  the remaining bottleneck (IoU-aware or log-space regression instead of plain L1 on cells).
 - The auditor's LLM is a 3B model. It is good at routing and short grounded answers, but it can be verbose, occasionally emits a tool call as text, and should not be trusted for arithmetic it was not given.
 - Retrieval is exact flat inner product. That is ideal for this corpus but would need an approximate index and a reranker at millions of chunks.
 - The offline router is keyword-based. It covers the documented intents and stays grounded, but it is not a general question answerer.
@@ -663,13 +665,17 @@ epoch   1/60 | train  15.1003 val  17.4081 | lr 3.00e-03 | mAP@0.5 0.0004 P 0.00
 epoch  60/60 | train   4.6725 val   5.4663 | lr 9.38e-05 | mAP@0.5 0.3704 P 0.750 R 0.350 F1 0.477 |   34.7s | no_improve 11/15
 [done] best_epoch=49 epochs_run=60 stopped_early=False best_val_loss=5.3659 mAP@0.5=0.3753 inference=45.03 ms/img
 
-$ python scripts/evaluate.py --run-dir runs/circuitnet     # greedy NMS + PR curve
-{"AP@0.5": 0.3753, "precision": 0.7241, "recall": 0.35, "f1": 0.4719, ...}
+$ python scripts/evaluate.py --run-dir runs/circuitnet     # greedy NMS + calibration + PR curve
+{"AP@0.5": 0.4017, "precision": 0.7931, "recall": 0.3833, "f1": 0.5169, ...}
 
 $ python scripts/eval_multi_iou.py                       # localisation sweep
-AP@0.1=0.7479 AP@0.3=0.5378 AP@0.5=0.3753 AP@0.75=0.1379
-mean best IoU=0.4979 median=0.5317 | pred/GT area ratio mean=2.466 median=1.437
+AP@0.1=0.7569 AP@0.3=0.5446 AP@0.5=0.4017 AP@0.75=0.1475
+mean best IoU=0.496 median=0.5176 | pred/GT area ratio mean=1.992 median=1.273
 ```
+
+The per-epoch mAP in the training log above was recorded before the box
+calibration. The calibrated final evaluation is 0.402; the raw-box value is
+0.375.
 
 ```text
 $ python llm_auditor.py build --rebuild
@@ -726,15 +732,21 @@ description URL.
 | Model | `CircuitNet`, 4 467 717 parameters, trained from scratch |
 | Epochs | 60 (best epoch 49, early stopping armed at patience 15, not triggered) |
 | Best val loss | 5.366 |
-| **mAP@0.5** | **0.375** |
-| Precision / recall / F1 @ best-F1 threshold | 0.724 / 0.350 / 0.472 |
-| AP @ IoU 0.10 / 0.30 / 0.50 / 0.75 | 0.748 / 0.538 / 0.375 / 0.138 |
+| **mAP@0.5** | **0.402** |
+| Precision / recall / F1 @ best-F1 threshold | 0.793 / 0.383 / 0.517 |
+| AP @ IoU 0.10 / 0.30 / 0.50 / 0.75 | 0.757 / 0.545 / 0.402 / 0.148 |
 | Inference | 29.5 ms / image (384 px, batch 1, 4 CPU threads, forward + decode; `demo/logs/08_inference.log`) |
 | Training time | 32 min (32 s / epoch, measured) |
 
 Reading the IoU sweep: the detector *finds* boards reliably but its boxes are
 loose, which is the expected ceiling for a 4.5 M-parameter from-scratch model
 trained on 185 images whose labels are themselves machine-generated.
+
+The headline metrics include one post-processing correction: predicted boxes are
+shrunk around their centre by width ×0.95 and height ×0.80, factors fitted on the
+training split and applied after NMS. It lifts AP@0.5 from 0.375 to 0.402 and F1
+from 0.472 to 0.517 without retraining, but mean best IoU stays at 0.496 — it
+improves the thresholded score, not the underlying regression.
 
 ### Phase 3 — auditor
 
@@ -796,7 +808,7 @@ Figures: `scripts/figures/dataset_samples.png` (boxes + SAM masks),
 
 **Status.** All three phases are implemented, run end-to-end on the real corpus,
 and verified: 219 images scraped, 217 annotated (410 boxes, validation PASS),
-`CircuitNet` trained for 60 epochs (mAP@0.5 = 0.375, P/R/F1 = 0.72/0.35/0.47),
+`CircuitNet` trained for 60 epochs (mAP@0.5 = 0.402, P/R/F1 = 0.79/0.38/0.52),
 and the auditor indexed 251 documents / 265 chunks with hit@5 = 1.000,
 MRR = 0.917. `scripts/verify_deliverables.py` passes 51/51 acceptance checks.
 Fixtures used by the unit tests are synthetic and labelled as such; every number

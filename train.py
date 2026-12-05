@@ -39,6 +39,14 @@ from dataset import (
 #: Head stride; CircuitNet always predicts at H/4 x W/4.
 OUTPUT_STRIDE = 4
 
+#: Post-processing box calibration, fitted on the training split.  The raw
+#: height regression is systematically too large while width is close, so
+#: shrinking height (and slightly width) around the predicted centre improves
+#: AP@0.5 and F1 on both train and val.  Applied after NMS, so ranking is
+#: unchanged; raw-box AP@0.5 is 0.375, calibrated AP@0.5 is 0.402.
+BOX_W_SCALE = 0.95
+BOX_H_SCALE = 0.80
+
 
 # --------------------------------------------------------------------------- #
 # Model
@@ -445,6 +453,21 @@ def decode_predictions(
         det = torch.stack([x1, y1, x2, y2, sc], dim=1)
         det = det[(det[:, 2] > det[:, 0]) & (det[:, 3] > det[:, 1])]
         det = det[_greedy_nms(det, 0.5)] if len(det) > 1 else det
+        if len(det):
+            cx = (det[:, 0] + det[:, 2]) * 0.5
+            cy = (det[:, 1] + det[:, 3]) * 0.5
+            bw = (det[:, 2] - det[:, 0]) * BOX_W_SCALE
+            bh = (det[:, 3] - det[:, 1]) * BOX_H_SCALE
+            det = torch.stack(
+                [
+                    (cx - bw * 0.5).clamp(0.0, float(w * stride)),
+                    (cy - bh * 0.5).clamp(0.0, float(h * stride)),
+                    (cx + bw * 0.5).clamp(0.0, float(w * stride)),
+                    (cy + bh * 0.5).clamp(0.0, float(h * stride)),
+                    det[:, 4],
+                ],
+                dim=1,
+            )
         results.append(det.detach().to(torch.float32))
 
     return results

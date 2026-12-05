@@ -25,6 +25,8 @@ from test_dataset import build_fixture  # noqa: E402
 
 import train as train_module  # noqa: E402
 from train import (  # noqa: E402
+    BOX_H_SCALE,
+    BOX_W_SCALE,
     CenterNetLoss,
     CircuitNet,
     decode_predictions,
@@ -140,8 +142,12 @@ def check_decode() -> None:
     det = preds[0]
     assert det.shape == (1, 5), det.shape  # neighbour suppressed
 
-    # cx=(3+0.5)*4=14, cy=(2+0.25)*4=9, w=2*4=8, h=1*4=4
-    expected = torch.tensor([10.0, 7.0, 18.0, 11.0, torch.sigmoid(torch.tensor(5.0))])
+    # cx=(3+0.5)*4=14, cy=(2+0.25)*4=9, w=2*4=8, h=1*4=4; decode then applies
+    # the train-fitted box calibration around the centre.
+    bw, bh = 8.0 * BOX_W_SCALE, 4.0 * BOX_H_SCALE
+    expected = torch.tensor(
+        [14.0 - bw / 2, 9.0 - bh / 2, 14.0 + bw / 2, 9.0 + bh / 2, torch.sigmoid(torch.tensor(5.0))]
+    )
     assert torch.allclose(det[0], expected, atol=1e-4), (det[0], expected)
 
     # Below-threshold maps yield an empty (0,5) tensor.

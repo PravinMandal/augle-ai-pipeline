@@ -3,17 +3,17 @@
   "val_images": 32,
   "ground_truth_boxes": 60,
   "ap_by_iou": {
-    "AP@0.1": 0.7479,
-    "AP@0.3": 0.5378,
-    "AP@0.5": 0.3753,
-    "AP@0.75": 0.1379
+    "AP@0.1": 0.7569,
+    "AP@0.3": 0.5446,
+    "AP@0.5": 0.4017,
+    "AP@0.75": 0.1475
   },
-  "map_at_0.5": 0.3753,
-  "precision": 0.7241,
-  "recall": 0.35,
-  "f1": 0.4719,
-  "mean_best_iou": 0.4979,
-  "median_best_iou": 0.5317,
-  "mean_area_ratio": 2.466,
-  "median_area_ratio": 1.437
+  "map_at_0.5": 0.4017,
+  "precision": 0.7931,
+  "recall": 0.3833,
+  "f1": 0.5169,
+  "mean_best_iou": 0.496,
+  "median_best_iou": 0.5176,
+  "mean_area_ratio": 1.992,
+  "median_area_ratio": 1.273
 }
